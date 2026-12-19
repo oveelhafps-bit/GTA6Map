@@ -141,6 +141,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 body.sheet-open #ctrl,body.sheet-open #info{opacity:0;pointer-events:none}
 </style>
 <div id="ctrl">
+  <button class="btn" id="heatBtn" aria-label="Mapa de calor do que falta" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/></svg></button>
   <button class="btn" id="zhere" aria-label="Marcar onde estou no jogo"><svg class="i" viewBox="0 0 24 24"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></svg></button>
   <button class="btn" id="zin" aria-label="Aproximar"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
   <button class="btn" id="zout" aria-label="Afastar"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
@@ -437,7 +438,7 @@ body.sheet-open #rankPill{opacity:0;pointer-events:none}
 .vrow.tr.s b{background:rgba(255,210,63,.18);color:#ffd23f}
 .vrow.tr.a b{background:rgba(255,59,107,.2);color:#ff6b8f}
 .vrow.tr.m b{background:rgba(255,40,40,.28);color:#ff8a8a}
-.vrow.tr.v b,.vrow.tr.x b{background:rgba(255,255,255,.08);color:var(--ink)}
+.vrow.tr.v b,.vrow.tr.unk b{background:rgba(255,255,255,.08);color:var(--ink)}
 .vtip{margin:8px 0 0;font-size:14px;line-height:1.45;color:var(--ink)}
 .vcard.none .vtip{display:flex;gap:8px;align-items:flex-start;margin:0;color:var(--mute)}
 .vcard.none .vtip svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--cyan)}
@@ -496,6 +497,74 @@ body.sheet-open #rankPill{opacity:0;pointer-events:none}
 #modeBar.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #modeBar span{font-weight:650;font-size:14.5px}
 #modeBar button{height:38px;border:0;border-radius:12px;padding:0 12px;background:var(--panel2);color:var(--ink);font-weight:650;cursor:pointer}
+/* mapa de calor, sem spoiler, perdíveis, garagem */
+#heatBtn[aria-pressed=true]{color:#12061f;background:linear-gradient(160deg,#ffd23f,#ff8c42 55%,#ff2a6d);box-shadow:var(--sh),0 0 18px rgba(255,140,66,.7)}
+.tag.miss{border-color:#ff8c42;color:#ffb37a;box-shadow:0 0 10px rgba(255,140,66,.25)}
+.tag.miss svg{width:14px;height:14px}
+.tag.chap{border-color:var(--violet);color:#d9a6ff}
+.chapsel{padding:12px 4px 4px}
+.chapsel b{display:block;font-weight:650;font-size:15px}
+.chapsel>span{display:block;font-size:13px;color:var(--mute);margin:2px 0 6px}
+.garbtn{margin-top:10px;width:100%;justify-content:center;height:44px;color:var(--yellow);box-shadow:inset 0 0 0 1px rgba(255,210,63,.45)}
+.garbtn.done{background:linear-gradient(100deg,rgba(255,210,63,.22),rgba(255,140,66,.18));color:#fff;box-shadow:inset 0 0 0 1px rgba(255,210,63,.8),0 0 14px rgba(255,210,63,.25)}
+.garbtn svg{width:18px;height:18px}
+.gcard h3>svg{width:20px;height:20px;vertical-align:-3px;margin-right:8px;color:var(--yellow);filter:drop-shadow(0 0 6px rgba(255,210,63,.5))}
+.gcard.race h3>svg,.gcard.meta h3>svg{color:var(--mint);filter:drop-shadow(0 0 6px rgba(45,255,180,.5))}
+/* Social: campeão da semana e meta da galera */
+.galstrip{display:grid;gap:8px;margin:12px 0}
+.champ,.metaline{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:0;border-radius:16px;text-align:left;cursor:pointer;color:var(--ink)}
+.champ{background:linear-gradient(110deg,rgba(255,210,63,.16),rgba(255,140,66,.1));box-shadow:inset 0 0 0 1px rgba(255,210,63,.45)}
+.champ .cup{font-size:26px;line-height:1;filter:drop-shadow(0 0 8px rgba(255,210,63,.6))}
+.champ .tx,.metaline .tx{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.champ .tx b,.metaline .tx b{font-weight:700;font-size:14.5px}
+.champ .tx span,.metaline .tx span{font-size:12.5px;color:var(--mute)}
+.champ .ava{width:34px;height:34px;font-size:15px}
+.metaline{background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px rgba(45,255,180,.3)}
+.metaline .mi{color:var(--mint)}
+.metaline .mi svg{width:24px;height:24px}
+.metaline .pt{flex:none;width:64px;height:8px;border-radius:8px;background:var(--panel2);overflow:hidden}
+.metaline .pt i,.meta .pt i,.rrow .pt i{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#2dffb4,#22e6ff);box-shadow:0 0 8px rgba(45,255,180,.6)}
+/* Metas */
+.champbig{display:flex;align-items:center;gap:14px;margin:6px 0 4px}
+.champbig b{display:block;font:400 22px/1.15 var(--disp)}
+.champbig span{display:block;font-size:13.5px;color:var(--mute)}
+.mbig{display:flex;align-items:baseline;gap:10px;margin:8px 0 6px}
+.mbig b{font:400 40px/1 var(--disp);background:linear-gradient(180deg,#fff,#9dffe0);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(45,255,180,.45))}
+.mbig span{font-size:13.5px;color:var(--mute)}
+.pt.big{height:12px;border-radius:12px;background:var(--panel2);overflow:hidden;margin-bottom:12px}
+.mgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.mrow{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:2px 6px;font-size:13px}
+.mrow .mi svg{width:16px;height:16px}
+.mrow b{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow small{color:var(--mute);font-size:12px}
+.mrow .pt{grid-column:1/-1;height:6px;border-radius:6px;background:var(--panel2);overflow:hidden}
+.mrow .pt i{display:block;height:100%;border-radius:6px}
+.drow,.rrow{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.drow:last-of-type,.rrow:last-child{border-bottom:0}
+.drow .tx,.rrow .tx{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.drow .tx b,.rrow .tx b{font-weight:650;font-size:14.5px}
+.drow .tx span{font-size:12.5px;color:var(--mute)}
+.drow .num,.rrow .num{font:400 18px/1 var(--disp);text-align:right}
+.drow .num small{display:block;font:500 11px/1.3 Archivo,system-ui,sans-serif;color:var(--mute)}
+.drow.me .tx b,.rrow.me .tx b{color:var(--cyan)}
+.drow .ava,.rrow .ava{width:32px;height:32px;font-size:14px}
+.stat3.money3 b{font-size:18px;white-space:nowrap}
+.ptrophies{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.ptrophies span{font-size:12.5px;font-weight:650;padding:4px 10px;border-radius:999px;background:rgba(255,210,63,.12);box-shadow:inset 0 0 0 1px rgba(255,210,63,.35)}
+/* corrida ao vivo */
+.gcard.race.hl{background:linear-gradient(135deg,rgba(45,255,180,.12),rgba(34,230,255,.08));box-shadow:inset 0 0 0 1px rgba(45,255,180,.5),0 0 22px rgba(45,255,180,.18)}
+.rboard{margin:8px 0 6px;padding:4px 10px;border-radius:14px;background:rgba(0,0,0,.18)}
+.rrow .medal{width:26px;font-size:16px}
+.rrow .pt{height:6px;border-radius:6px;background:var(--panel2);overflow:hidden;margin-top:5px}
+.rwin{font-weight:650;color:var(--yellow)!important;text-align:center}
+.grow .num.ok{color:var(--mint)}
+.grow .num.ok svg{width:22px;height:22px}
+/* rota do lucro */
+.ltot{font-size:15px!important}
+.lrow{gap:10px}
+.lrow .lk{flex:none;width:18px;font:400 16px/1 var(--disp);color:var(--yellow);text-align:center}
+.num.money,.money{font:400 16px/1 var(--disp);color:var(--yellow);white-space:nowrap}
+.hitem .num{flex:none;margin-left:6px}
 </style>
 <section class="sheet" id="galera" aria-label="Galera" aria-hidden="true">
   <div class="grab" id="galGrab"><i></i></div>

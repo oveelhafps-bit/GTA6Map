@@ -35,6 +35,10 @@ let fPins = store.get('leonida:fpins', []);
 let here = store.get('leonida:here', null);
 let chal = store.get('leonida:chal', null);
 let records = store.get('leonida:records', []);
+let raceSeen = store.get('leonida:raceSeen', '');     // última corrida da sala que já avisamos
+let raceDone = store.get('leonida:raceDone', null);   // { id, done }: quando você terminou a corrida
+let raceWins = store.get('leonida:raceWins', 0);
+let weekSnap = store.get('leonida:weekSnap', null);   // quem liderava a semana, para registrar o campeão
 let sala = store.get('leonida:sala', null);
 const saveMe = () => { store.set('leonida:me', me); if (typeof renderPill === 'function') renderPill(); };
 const saveFriends = () => { store.set('leonida:friends', friends); if (typeof renderPill === 'function') renderPill(); };
@@ -50,6 +54,8 @@ let roleCat = 'tudo';
 let linkBox = '';
 let viewProfile = null;  // perfil aberto no Social
 let rankBy = 'total';
+let raceCat = 'tudo';
+let lucroSort = 'km', lucro = null;                   // rota do lucro mostrada no mapa: { car, buyer }
 let podAnim = true, lastPodSig = '';    // o pódio só anima quando aparece ou quando muda quem está nele
 const seenFeed = new Set(); let feedPrimed = false;
 const myBadges = new Set(store.get('leonida:badges', []));
@@ -75,6 +81,40 @@ const myCount = () => A.found.size;
 function weekCount() { const t0 = weekStart(); let n = 0; for (const k in A.foundAt) if (A.foundAt[k] >= t0 && A.found.has(k)) n++; return n; }
 function dayStart() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
 function dayCount() { const t0 = dayStart(); let n = 0; for (const k in A.foundAt) if (A.foundAt[k] >= t0 && A.found.has(k)) n++; return n; }
+const fmtMoney = (v) => (v >= 1e6 ? `US$ ${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace('.', ',')} mi` : v >= 1e4 ? `US$ ${Math.round(v / 1000)} mil` : 'US$ ' + fmt(Math.round(v || 0)));
+const pctTxt = (p) => (p > 0 && p < 10 ? p.toFixed(1).replace('.', ',') : String(Math.round(p))) + '%';
+function myGarage() {
+  let n = 0, val = 0, reg = 0;
+  for (const id of A.garage) {
+    const i = A.IDX.get(id);
+    if (i == null) continue;
+    n++;
+    const v = A.vehicleValue(i);
+    if (v) { val += v[0] || 0; reg += v[1] || 0; }
+  }
+  return { n, val, reg };
+}
+const okGar = (a) => (Array.isArray(a) ? [Math.max(0, Math.min(5000, +a[0] | 0)), Math.max(0, Math.min(1e9, Math.round(+a[1] || 0)))] : [0, 0]);
+const weekKey = (t0 = weekStart()) => { const d = new Date(t0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const okWeek = (k) => /^\d{4}-\d{2}-\d{2}$/.test(k);
+function untilMonday() {
+  const left = Math.max(0, weekStart() + 7 * 864e5 - Date.now());
+  const d = Math.floor(left / 864e5), h = Math.floor((left % 864e5) / 36e5), m = Math.floor((left % 36e5) / 6e4);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}min` : `${m}min`;
+}
+function fitTo(xs, ys) {
+  if (!xs.length) return;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let k = 0; k < xs.length; k++) { x0 = Math.min(x0, xs[k]); x1 = Math.max(x1, xs[k]); y0 = Math.min(y0, ys[k]); y1 = Math.max(y1, ys[k]); }
+  const top = A.topInset(), bottom = 90;
+  const s = Math.min((A.W - 60) / Math.max(200, x1 - x0), (A.H - top - bottom) / Math.max(200, y1 - y0), 0.9);
+  A.flyTo((x0 + x1) / 2, (y0 + y1) / 2 + ((top - bottom) / 2) / s, s);
+}
+const thumb = (i, done) => {
+  const c = catOf(i), sh = A.shotUrl(i);
+  return sh ? `<span class="hthumb shotbox"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><img class="shot" src="${esc(sh)}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"></span>`
+    : `<span class="badge" style="--c:${c.c}">${icon(done ? 'circle-check' : c.i)}</span>`;
+};
 
 // grupos do ranking, títulos e medalhas
 const GROUPS = [
@@ -105,6 +145,9 @@ const BADGES = [
   { k: 'mis10', n: 'Profissional', d: '10 missões', icon: 'flag', test: (c) => c.g.missao >= 10 },
   { k: 'sem25', n: 'Semana de fogo', d: '25 itens numa semana', icon: 'flame', test: (c, p) => (p.w || 0) >= 25 },
   { k: 'run1', n: 'Corredor', d: 'Fez um desafio da roleta', icon: 'timer', test: (c, p) => (p.ch || 0) >= 1 },
+  { k: 'race1', n: 'Piloto', d: 'Ganhou uma corrida ao vivo', icon: 'flag', test: (c, p) => (p.rw || 0) >= 1 },
+  { k: 'camp1', n: 'Campeão', d: 'Campeão da semana', icon: 'crown', test: (c, p) => (p.camp || 0) >= 1 },
+  { k: 'gar5', n: 'Colecionador', d: '5 carros na garagem', icon: 'key-round', test: (c, p) => (p.gar ? p.gar[0] : 0) >= 5 },
 ];
 let GIDX = null, GTOT = null, TRACK_TOTAL = 0;
 function buildGroups() {
@@ -137,7 +180,8 @@ function countsOf(set, key) {
 const badgesOf = (c, p) => BADGES.filter((b) => b.test(c, p));
 function checkBadges(announce) {
   if (!GIDX) return;
-  const got = badgesOf(countsOf(A.found), { w: weekCount(), ch: records.length }).map((b) => b.k);
+  const g = myGarage();
+  const got = badgesOf(countsOf(A.found), { w: weekCount(), ch: records.length, rw: raceWins, camp: champCount(me.id), gar: [g.n, g.val] }).map((b) => b.k);
   const fresh = got.filter((k) => !myBadges.has(k));
   if (!fresh.length) return;
   for (const k of fresh) myBadges.add(k);
@@ -299,7 +343,7 @@ function pastedLink(text) {
 
 // ---------------------------------------------------------------- painel
 const sheet = $('galera'), body = $('galBody');
-const TABS = [['social', 'Social'], ['perfil', 'Perfil'], ['cacadas', 'Caçadas'], ['pinos', 'Pinos'], ['desafio', 'Desafio'], ['perto', 'Perto de mim']];
+const TABS = [['social', 'Social'], ['perfil', 'Perfil'], ['metas', 'Metas'], ['desafio', 'Desafio'], ['lucro', 'Lucro'], ['cacadas', 'Caçadas'], ['pinos', 'Pinos'], ['perto', 'Perto de mim']];
 function openGalera(tab) {
   if (tab) gtab = tab;
   podAnim = true;
@@ -336,11 +380,12 @@ function render() {
   let h = '';
   if (linkBox) h += `<div class="gcard hl"><h3>Copie o link</h3><p>Não deu para copiar sozinho aqui. Segure o texto abaixo, copie e cole no grupo.</p><div class="fld"><textarea readonly id="gLinkBox">${esc(linkBox)}</textarea></div><div class="acts"><button class="act" data-act="linkbox-close">Fechar</button></div></div>`;
   if (!A.ready) h += '<p class="gnote">Carregando os locais…</p>';
-  else h += ({ social: tabSocial, perto: tabPerto, cacadas: tabCacadas, pinos: tabPinos, desafio: tabDesafio, perfil: tabPerfil })[gtab]();
+  else h += ({ social: tabSocial, perto: tabPerto, cacadas: tabCacadas, pinos: tabPinos, desafio: tabDesafio, perfil: tabPerfil, metas: tabMetas, lucro: tabLucro })[gtab]();
   body.innerHTML = h;
   podAnim = false;
+  A.wireShots(body);
   const lb = $('gLinkBox'); if (lb) { lb.focus(); lb.select(); }
-  if (gtab === 'desafio' && chal) startTick(); else stopTick();
+  if (gtab === 'desafio' && (chal || raceLive(raceCur()))) startTick(); else stopTick();
 }
 $('gtabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; gtab = b.dataset.tab; linkBox = ''; viewProfile = null; podAnim = true; render(); body.scrollTop = 0; });
 
@@ -383,7 +428,8 @@ function tabPerto() {
 // ---------------------------------------------------------------- aba Amigos (placar e comparação)
 function players() {
   const map = new Map();
-  map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, e: me.emoji, f: me.frase, ch: records.length, q: myCount(), w: weekCount(), d: dayCount(), t: Date.now(), v: Date.now(), me: true });
+  const g = myGarage();
+  map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, e: me.emoji, f: me.frase, ch: records.length, q: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, t: Date.now(), v: Date.now(), me: true });
   for (const f of friends) if (f.id !== me.id) map.set(f.id, Object.assign({}, f, { saved: true, w: f.t >= weekStart() ? f.w || 0 : 0, d: f.t >= dayStart() ? f.d || 0 : 0 }));
   const lp = liveData('jogadores');
   if (lp) for (const id in lp) {
@@ -395,8 +441,11 @@ function players() {
     map.set(id, {
       id, nome: clampStr(p.nome, 24) || 'Amigo', cor: okColor(p.cor), e: okEmoji(p.e), f: clampStr(p.f, 60), ch: Math.max(0, +p.ch | 0),
       q: Math.max(0, +p.n | 0), w: t >= weekStart() ? Math.max(0, +p.w | 0) : 0, d: t >= dayStart() ? Math.max(0, +p.d | 0) : 0, s: typeof p.s === 'string' ? p.s : '', t, v: +p.v || 0, live: true, saved: !!old,
+      gar: okGar(p.gar), rw: Math.max(0, Math.min(9999, +p.rw | 0)),
     });
   }
+  const champs = champsList();
+  for (const p of map.values()) p.camp = champs.filter((c) => c.id === p.id).length;
   return [...map.values()].sort((a, b) => b.q - a.q || b.w - a.w);
 }
 const online = (p) => p.me || (p.v && Date.now() - p.v < 150000);
@@ -421,8 +470,10 @@ function compareBlock(p, s) {
     <button data-act="mask-both" data-s="${esc(s)}" data-n="${esc(p.nome)}"><b>${fmt(c.both)}</b><span>vocês dois</span></button>
   </div><p class="gnote">Toque num número para ver esses itens no mapa.</p>`;
 }
-const RANK_BY = [['total', 'Total'], ['semana', 'Semana'], ['carro', 'Carros'], ['lendaria', 'Armas'], ['relogio', 'Relógios'], ['colec', 'Colecionáveis'], ['easter', 'Segredos'], ['missao', 'Missões'], ['animal', 'Animais']];
-const metric = (p, st) => (rankBy === 'total' ? st.total : rankBy === 'semana' ? p.w || 0 : st.g[rankBy] || 0);
+const RANK_BY = [['total', 'Total'], ['semana', 'Semana'], ['garagem', 'Garagem'], ['carro', 'Carros'], ['lendaria', 'Armas'], ['relogio', 'Relógios'], ['colec', 'Colecionáveis'], ['easter', 'Segredos'], ['missao', 'Missões'], ['animal', 'Animais']];
+const metric = (p, st) => (rankBy === 'total' ? st.total : rankBy === 'semana' ? p.w || 0 : rankBy === 'garagem' ? (p.gar ? p.gar[1] : 0) : st.g[rankBy] || 0);
+const valTxt = (v) => (rankBy === 'garagem' ? `<span class="money">${fmtMoney(v)}</span>` : `${fmt(v)}<small>${metricLabel()}</small>`);
+const gapTxt = (v) => (rankBy === 'garagem' ? fmtMoney(v) : fmt(v));
 function tabSocial() {
   if (viewProfile) { const h = profileView(viewProfile); if (h) return h; viewProfile = null; }
   let h = '';
@@ -444,6 +495,7 @@ function tabSocial() {
   const meP = ps.find((p) => p.me);
   const myStats = statsOf(meP);
   h += rankingBlock(ps);
+  if (ps.length >= 2) h += galStrip(ps);
   const alone = !othersInRoom();
   if (alone) h += liveCard();
   h += `<div class="gcard"><div class="phead">${ava(myName(), me.cor, true, me.emoji)}<div style="flex:1"><h3 style="margin:0">${esc(myName())}</h3><p style="margin:2px 0 0">${esc(titleOf(myStats.total))} · ${fmt(myBadges.size)} medalha${myBadges.size === 1 ? '' : 's'}</p></div>
@@ -456,7 +508,7 @@ function tabSocial() {
     <div class="rform"><input id="gPaste" placeholder="Cole o link ou digite o código" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="act" data-act="paste">Abrir</button></div></div>`;
   return h;
 }
-const metricLabel = () => (rankBy === 'semana' ? 'na semana' : 'itens');
+const metricLabel = () => (rankBy === 'semana' ? 'na semana' : rankBy === 'garagem' ? '' : 'itens');
 function ranked(ps, by) {
   const keep = rankBy;
   if (by) rankBy = by;
@@ -474,10 +526,10 @@ function rankingBlock(ps) {
   if (rows.length < 2) you = 'Só você por enquanto. Toque em <b>Chamar a galera</b> e mande o convite no grupo: quem entrar aparece aqui e o ranking se atualiza sozinho.';
   else if (myK === 0) {
     const gap = rows[0].v - rows[1].v;
-    you = gap > 0 ? `Você lidera! <b>${fmt(gap)}</b> à frente de ${esc(rows[1].p.nome)}.` : `Você está empatado em <b>1º</b> com ${esc(rows[1].p.nome)}.`;
+    you = gap > 0 ? `Você lidera! <b>${gapTxt(gap)}</b> à frente de ${esc(rows[1].p.nome)}.` : `Você está empatado em <b>1º</b> com ${esc(rows[1].p.nome)}.`;
   } else {
     const up = rows[myK - 1], gap = up.v - rows[myK].v + 1;
-    you = `Você está em <b>${myK + 1}º</b> de ${rows.length} · faltam <b>${fmt(gap)}</b> para passar ${esc(up.p.nome)}.`;
+    you = `Você está em <b>${myK + 1}º</b> de ${rows.length} · faltam <b>${gapTxt(gap)}</b> para passar ${esc(up.p.nome)}.`;
   }
   if (rows.length < 2) return `<div class="rkhead"><h3>${icon('trophy')}Ranking da galera</h3></div><div class="rkyou">${you}</div>`;
   const sig = rankBy + ':' + rows.slice(0, 3).map((r) => r.p.id).join(',');
@@ -487,15 +539,15 @@ function rankingBlock(ps) {
   const top = rows.slice(0, 3);
   const slot = (r, k) => !r ? '<div class="pod empty"></div>' : `<button class="pod p${k + 1}${r.p.me ? ' me' : ''}" data-act="profile" data-id="${esc(r.p.id)}">
       <span class="crown">${k === 0 ? '👑' : k === 1 ? '🥈' : '🥉'}</span>${ava(r.p.nome, r.p.cor, r.p.me, r.p.e)}
-      <span class="nm">${esc(r.p.nome)}${r.p.me ? ' (você)' : ''}</span><span class="val">${fmt(r.v)}<small>${metricLabel()}</small></span>
-      ${r.p.d && rankBy !== 'semana' ? `<span class="today">+${fmt(r.p.d)} hoje</span>` : ''}<span class="blk">${k + 1}</span></button>`;
+      <span class="nm">${esc(r.p.nome)}${r.p.me ? ' (você)' : ''}</span><span class="val">${valTxt(r.v)}</span>
+      ${r.p.d && rankBy !== 'semana' && rankBy !== 'garagem' ? `<span class="today">+${fmt(r.p.d)} hoje</span>` : ''}<span class="blk">${k + 1}</span></button>`;
   h += `<div class="podium${podAnim ? ' anim' : ''}">${slot(top[1], 1)}${slot(top[0], 0)}${slot(top[2], 2)}</div>`;
   rows.slice(3).forEach(({ p, st, v }, j) => {
     const k = j + 3;
     const sub = [titleOf(st.total), online(p) && !p.me ? '<span class="livedot on"></span>online' : p.me ? '' : p.live ? 'visto ' + ago(p.v || p.t) : 'atualizado ' + ago(p.t)].filter(Boolean).join(' · ');
     h += `<button class="grow${p.me ? ' meRow' : ''}" data-act="profile" data-id="${esc(p.id)}"><span class="medal">${k + 1}º</span>${ava(p.nome, p.cor, p.me, p.e)}
-      <span class="tx"><b>${esc(p.nome)}${p.me ? ' (você)' : ''}${p.d && rankBy !== 'semana' ? `<span class="today">+${fmt(p.d)} hoje</span>` : ''}</b><span>${sub}</span></span>
-      <span class="num">${fmt(v)}<small>${metricLabel()}</small></span></button>`;
+      <span class="tx"><b>${esc(p.nome)}${p.me ? ' (você)' : ''}${p.d && rankBy !== 'semana' && rankBy !== 'garagem' ? `<span class="today">+${fmt(p.d)} hoje</span>` : ''}</b><span>${sub}</span></span>
+      <span class="num">${valTxt(v)}</span></button>`;
   });
   return h;
 }
@@ -511,6 +563,7 @@ function profileView(id) {
     <div class="gcard hl" style="margin-top:10px"><div class="phead">${ava(p.nome, p.cor, p.me, p.e, true)}<div style="flex:1"><h3 style="margin:0;font-size:24px">${esc(p.nome)}</h3>
       <p style="margin:3px 0 0"><b>${esc(titleOf(st.total))}</b> · ${status}</p>${p.f ? `<p style="margin:4px 0 0">“${esc(p.f)}”</p>` : ''}</div></div>
     <div class="stat3"><div><b>${fmt(st.total)}</b><span>encontrados</span></div><div><b>${fmt(p.w || 0)}</b><span>na semana</span></div><div><b>${pct < 10 ? pct.toFixed(1).replace('.', ',') : Math.round(pct)}%</b><span>do mapa</span></div></div>
+    ${(p.gar && p.gar[0]) || p.camp || p.rw ? `<div class="ptrophies">${p.camp ? `<span>🏆 ${p.camp}× campeão da semana</span>` : ''}${p.rw ? `<span>🏁 ${p.rw} corrida${p.rw === 1 ? '' : 's'} ganha${p.rw === 1 ? '' : 's'}</span>` : ''}${p.gar && p.gar[0] ? `<span>🔑 Garagem: ${fmt(p.gar[0])} carro${p.gar[0] === 1 ? '' : 's'} · ${fmtMoney(p.gar[1])}</span>` : ''}</div>` : ''}
     ${p.me ? `<div class="acts"><button class="act" data-act="go-perfil">${icon('pencil')}Editar perfil</button><button class="act" data-act="share-progress">${icon('share-2')}Mandar meu progresso</button></div>` : ''}</div>`;
   h += `<div class="grp"><h3>Medalhas</h3><span class="gnote" style="margin:0">${got.length} de ${BADGES.length}</span></div><div class="badges">`;
   h += BADGES.map((b) => `<div class="bdg${gotK.has(b.k) ? ' on' : ''}" title="${esc(b.d)}"><span>${icon(b.icon)}</span><b>${esc(b.n)}</b><small>${esc(b.d)}</small></div>`).join('') + '</div>';
@@ -538,6 +591,8 @@ function feedRow(e) {
   if (e.y === 'f') { const l = pinLink(e.i); if (!l) return ''; txt = `achou ${l}`; }
   else if (e.y === 'c') { const l = pinLink(e.i); if (!l) return ''; txt = `fez o desafio ${l} em <b>${fmtTime(+e.ms || 0)}</b>`; }
   else if (e.y === 'b') { const B = BADGES.find((x) => x.k === e.b); if (!B) return ''; txt = `ganhou a medalha <b>${esc(B.n)}</b>`; }
+  else if (e.y === 'r') txt = `começou uma <b>corrida</b> de ${Math.max(1, Math.min(9, +e.n | 0))} itens`;
+  else if (e.y === 'v') txt = `ganhou a corrida em <b>${fmtTime(+e.ms || 0)}</b> 🏁`;
   else return '';
   const R = liveData('reac'), rx = R && R[e.key] && typeof R[e.key] === 'object' ? R[e.key] : {};
   const r = Object.keys(rx).filter((k) => okId(k, 16) && rx[k]);
@@ -679,7 +734,10 @@ function nextStop(after) {
   closeGalera();
   A.select(i);
 }
-document.addEventListener('leonida:mask', (e) => { if (!e.detail || !/^Caçada /.test(e.detail.label || '')) { activeHunt = null; route = null; A.requestDraw(); } });
+document.addEventListener('leonida:mask', (e) => {
+  if (!e.detail || !/^Caçada /.test(e.detail.label || '')) { activeHunt = null; route = null; A.requestDraw(); }
+  if (!e.detail || e.detail.label !== 'Rota do lucro') { lucro = null; A.requestDraw(); }
+});
 function toggleInHunt(i) {
   const id = A.REC[i][9];
   let hu = huntById(huntCur);
@@ -769,7 +827,7 @@ function candidates(cat) {
     const ok = cat === 'tudo' || (cat === 'carros' && c.k === 'carro') || (cat === 'armas' && (c.k === 'lendaria' || c.k === 'arma')) ||
       (cat === 'relogios' && c.k === 'relogio') || (cat === 'colec' && c.g === 'Colecionáveis') || (cat === 'segredos' && c.k === 'easter') ||
       (cat === 'missoes' && (c.k === 'missao' || c.k === 'pedido'));
-    if (ok) out.push(i);
+    if (ok && A.chapOk(i)) out.push(i);
   }
   return out;
 }
@@ -781,6 +839,7 @@ const targetCard = (i, extra) => {
 };
 function tabDesafio() {
   let h = '';
+  h += raceCard();
   if (pending && pending.k === 'd') {
     const i = A.IDX.get(pending.i);
     h += `<div class="gcard hl"><h3>${esc(pending.de || 'Um amigo')} te desafiou</h3>${targetCard(i, pending.ms ? `<p>Tempo de ${esc(pending.de || 'quem mandou')}: <b>${fmtTime(pending.ms)}</b>. Consegue bater?</p>` : '')}
@@ -811,7 +870,16 @@ function tabDesafio() {
   return h;
 }
 let tick = 0;
-function startTick() { stopTick(); tick = setInterval(() => { const el = $('gTimer'); if (el && chal) el.textContent = fmtTime(Date.now() - chal.t0); else stopTick(); }, 500); }
+function startTick() {
+  stopTick();
+  tick = setInterval(() => {
+    const el = $('gTimer'), rt = $('rTimer');
+    if (el && chal) el.textContent = fmtTime(Date.now() - chal.t0);
+    const r = rt && raceCur();
+    if (r) { const m = raceMine(r); rt.textContent = fmtTime((m.done || Date.now()) - r.t0); }
+    if (!(el && chal) && !r) stopTick();
+  }, 500);
+}
 function stopTick() { clearInterval(tick); tick = 0; }
 function finishChallenge() {
   if (!chal) return;
@@ -834,10 +902,12 @@ document.addEventListener('leonida:found', (e) => {
   const target = chal && d.on && ids.includes(chal.id) ? chal.id : null;
   if (d.on && ids.length <= 3) for (const id of ids) if (id !== target) pushFeed({ y: 'f', i: id });
   if (target) finishChallenge();
+  onRaceProgress();
   if (activeHunt) { const hu = huntById(activeHunt); if (hu) { route = computeRoute(hu); A.requestDraw(); } }
   if (d.on) checkBadges(true);
   publishMeSoon();
   if (sheet.classList.contains('open') && gtab !== 'pinos' && gtab !== 'perfil' && !typing()) render();
+  checkMeta();
 });
 
 // ---------------------------------------------------------------- ao vivo: servidores MQTT públicos, sem conta e sem configurar
@@ -848,7 +918,7 @@ document.addEventListener('leonida:found', (e) => {
 // três servidores públicos ao mesmo tempo; o da Eclipse usa a porta 443, que passa até em rede que bloqueia portas
 const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt'];
 const brokerName = (u) => (/emqx/.test(u) ? 'EMQX' : /hivemq/.test(u) ? 'HiveMQ' : /eclipse/.test(u) ? 'Eclipse' : 'local');
-const COLLS = new Set(['jogadores', 'pinos', 'recados', 'feed', 'reac']);
+const COLLS = new Set(['jogadores', 'pinos', 'recados', 'feed', 'reac', 'corrida', 'cfim', 'divisao', 'camp']);
 const okCode = (s) => (typeof s === 'string' && /^[a-z0-9]{8,40}$/.test(s) ? s : null);
 const fmtCode = (c) => String(c).toUpperCase().replace(/(.{4})(?=.)/g, '$1-');
 function readCode(text) {
@@ -1017,8 +1087,9 @@ function onLive() {
   liveRenderT = setTimeout(() => {
     A.requestDraw();
     renderPill();
-    if (sheet.classList.contains('open') && !typing() && (gtab === 'social' || (gtab === 'pinos' && !draft))) render();
+    if (sheet.classList.contains('open') && !typing() && (gtab === 'social' || gtab === 'metas' || gtab === 'desafio' || (gtab === 'pinos' && !draft))) render();
     updateRecados();
+    liveEvents();
   }, 150);
 }
 const okPart = (s) => typeof s === 'string' && /^[a-z0-9-]{1,80}$/i.test(s);
@@ -1045,7 +1116,7 @@ async function onRelayMsg(topic, payload) {
 function onRelayState(c) {
   const conns = live.conns;
   const prev = live.status;
-  if (conns.some((c) => c.up)) { live.status = 'on'; live.err = ''; }
+  if (conns.some((c) => c.up)) { if (prev !== 'on') live.onAt = Date.now(); live.status = 'on'; live.err = ''; }
   else if (conns.length && conns.every((c) => c.fails >= 2)) { live.status = 'err'; live.err = 'Sem conexão com a sala agora. O app tenta de novo sozinho.'; }
   else live.status = 'wait';
   // cada servidor que (re)conecta recebe de novo o que é nosso: se ele reiniciou, perdeu o que guardava
@@ -1092,7 +1163,7 @@ function liveSend(path, val, method) {
   if (del && parts[0] !== 'jogadores' && parts[0] !== 'pinos') { for (const c of conns) c.pub(topic, new Uint8Array(0)); return true; }
   return seal(path, { v: del ? null : val, t }, key).then((payload) => { for (const c of conns) if (!c.dead) c.pub(topic, payload); return true; });
 }
-const myRecord = (away) => ({ nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), d: dayCount(), s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: away ? 0 : Date.now() });
+const myRecord = (away) => { const g = myGarage(); return { nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: away ? 0 : Date.now() }; };
 function publishMe(away) {
   if (!sala || !live.key) return;
   const r = myRecord(away);
@@ -1251,6 +1322,7 @@ function tabPerfil() {
     <div class="fld"><label for="gFrase">Frase do perfil</label><input id="gFrase" maxlength="60" value="${esc(me.frase)}" placeholder="Ex.: caçando todos os blindados"></div>
     <div class="fld"><label for="gGalera">Nome da galera</label><input id="gGalera" maxlength="30" value="${esc(me.galera)}" placeholder="Ex.: Os de Vice"></div>
     <p class="gnote">Nick, avatar, cor e frase aparecem no ranking, no seu perfil, nos pinos e nos recados.</p></div>
+    ${garageCard()}
     <div class="gcard"><h3>Levar seu progresso para outro aparelho</h3><p>Mande o link para você mesmo, abra no outro aparelho e escolha <b>Juntar ao progresso deste aparelho</b>.</p>
     <div class="acts"><button class="act" data-act="share-progress">${icon('link')}Mandar o link do meu progresso</button></div></div>
     <p class="gnote">Tudo fica salvo só neste aparelho. Só vai para os amigos o que você mandar por link ou pelo ao vivo.</p>`;
@@ -1339,6 +1411,65 @@ body.addEventListener('click', async (e) => {
     case 'profile-back': viewProfile = null; podAnim = true; render(); break;
     case 'rank-by': rankBy = b.dataset.k; podAnim = true; render(); break;
     case 'go-perfil': gtab = 'perfil'; viewProfile = null; render(); body.scrollTop = 0; break;
+    case 'go-metas': gtab = 'metas'; viewProfile = null; render(); body.scrollTop = 0; break;
+    // corrida ao vivo
+    case 'race-cat': raceCat = b.dataset.k; render(); break;
+    case 'race-start': case 'race-new': raceStart(); break;
+    case 'race-show': {
+      const r = raceCur();
+      if (!r) break;
+      const m = new Uint8Array(A.N), xs = [], ys = [];
+      for (const id of r.ids) { const i = A.IDX.get(id); if (i != null) { m[i] = 1; xs.push(A.PX[i]); ys.push(A.PY[i]); } }
+      closeGalera(); A.setMask(m, 'Corrida'); fitTo(xs, ys); break;
+    }
+    // dividir o mapa
+    case 'split-new': {
+      const all = players(), ps = all.filter((p) => p.me || p.live);
+      if (ps.length < 2) { A.toast('Chame a galera para a sala primeiro'); break; }
+      const dv = { t: Date.now(), by: me.id, nome: myName(), map: splitMap(ps, unionFound(all)) };
+      setPath(['divisao', 'cur'], dv); liveSend('/divisao/cur', dv);
+      store.set('leonida:divSeen', dv.t);
+      A.toast('Mapa dividido! Toque em “Ver minha região”.');
+      render(); break;
+    }
+    case 'split-show': {
+      const dv = divisao();
+      const mineR = new Set(dv ? Object.keys(dv.map).filter((k) => dv.map[k] === me.id) : []);
+      if (!mineR.size) { A.toast('Você não tem região nessa divisão. Divida de novo.'); break; }
+      const u = unionFound(players()), m = new Uint8Array(A.N), xs = [], ys = [];
+      let n = 0;
+      for (let i = 0; i < A.N; i++) if (trackable(i) && A.chapOk(i) && !u.has(A.REC[i][9]) && mineR.has(A.regionOf(i))) { m[i] = 1; n++; xs.push(A.PX[i]); ys.push(A.PY[i]); }
+      if (!n) { A.toast('Sua parte já está limpa!'); break; }
+      closeGalera(); A.setMask(m, 'Minha região'); fitTo(xs, ys);
+      A.toast(`Sua parte: ${fmt(n)} itens que ninguém da galera pegou`);
+      break;
+    }
+    case 'split-del': setPath(['divisao', 'cur'], null); liveSend('/divisao/cur', null); render(); break;
+    // rota do lucro
+    case 'lucro-sort': lucroSort = b.dataset.k === 'preco' ? 'preco' : 'km'; render(); break;
+    case 'lucro-here': setTapMode('Toque no mapa onde você está no jogo', (x, y) => { setHere(x, y); openGalera('lucro'); }); break;
+    case 'lucro-show': {
+      const i = +b.dataset.i, j = +b.dataset.b;
+      if (!(i >= 0 && i < A.N && j >= 0 && j < A.N)) break;
+      const m = new Uint8Array(A.N); m[i] = 1; m[j] = 1;
+      closeGalera();
+      A.setMask(m, 'Rota do lucro');
+      lucro = { car: i, buyer: j };
+      const xs = [A.PX[i], A.PX[j]], ys = [A.PY[i], A.PY[j]];
+      if (here) { xs.push(here.x); ys.push(here.y); }
+      fitTo(xs, ys);
+      const leg = dist(A.PX[i], A.PY[i], A.PX[j], A.PY[j]);
+      A.toast(here ? `Pegue o ${A.nameOf(i)} e leve até ${A.nameOf(j)}: ${fmtDist(dist(here.x, here.y, A.PX[i], A.PY[i]) + leg)} no total` : `Pegue o ${A.nameOf(i)} e leve até ${A.nameOf(j)}, a ${fmtDist(leg)} dele`);
+      A.requestDraw(); break;
+    }
+    case 'lucro-hunt': {
+      const rows = profitRows().slice(0, 3);
+      if (!rows.length) break;
+      const hu = newHunt('Lucro do dia', rows.map((r) => A.REC[r.i][9]));
+      closeGalera(); showHunt(hu, true);
+      A.toast(`Caçada “Lucro do dia”: ${rows.length} carros, ${fmtMoney(rows.reduce((a, r) => a + r.sell, 0))}`);
+      break;
+    }
     case 'react': {
       const k = b.dataset.ev, f = liveData('feed'), ev = f && f[k];
       if (!ev || !okId(k, 30)) break;
@@ -1511,6 +1642,18 @@ function pinShape(g, x, y, r) {
 }
 A.addLayer({
   under(g) {
+    if (lucro) {
+      const pts = [];
+      if (here) pts.push([A.sx(here.x), A.sy(here.y)]);
+      pts.push([A.sx(A.PX[lucro.car]), A.sy(A.PY[lucro.car])], [A.sx(A.PX[lucro.buyer]), A.sy(A.PY[lucro.buyer])]);
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.strokeStyle = 'rgba(255,210,63,.22)'; g.lineWidth = 11; g.stroke();
+      g.setLineDash([12, 8]); g.strokeStyle = '#ffd23f'; g.lineWidth = 3; g.stroke(); g.setLineDash([]);
+      const [bx, by] = pts[pts.length - 1];
+      g.font = '12px Righteous, Archivo, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
+      g.lineWidth = 4; g.strokeStyle = 'rgba(16,5,30,.9)'; g.strokeText('💰 vende aqui', bx, by + 20); g.fillStyle = '#ffd23f'; g.fillText('💰 vende aqui', bx, by + 20);
+    }
     if (!route || !route.stops.length) return;
     const pts = [];
     if (route.start) pts.push([A.sx(route.start.x), A.sy(route.start.y)]);
@@ -1538,6 +1681,25 @@ A.addLayer({
         g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fillStyle = '#22e6ff'; g.fill();
         g.lineWidth = 2; g.strokeStyle = '#12061f'; g.stroke();
         g.fillStyle = '#12061f'; g.fillText(String(k + 1), x, y + 0.5);
+      });
+    }
+    // itens da corrida ao vivo
+    const rc = raceCur();
+    if (raceLive(rc)) {
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      rc.ids.forEach((id, k) => {
+        const i = A.IDX.get(id);
+        if (i == null) return;
+        const x = A.sx(A.PX[i]), y = A.sy(A.PY[i]);
+        if (x < -40 || x > W + 40 || y < -40 || y > H + 40) return;
+        const got = A.found.has(id);
+        g.beginPath(); g.arc(x, y, 24, 0, Math.PI * 2);
+        g.lineWidth = 7; g.strokeStyle = got ? 'rgba(45,255,180,.12)' : 'rgba(45,255,180,.28)'; g.stroke();
+        g.lineWidth = 2.5; g.setLineDash(got ? [] : [5, 4]); g.strokeStyle = got ? 'rgba(45,255,180,.55)' : '#2dffb4'; g.stroke(); g.setLineDash([]);
+        const fx = x - 19, fy = y - 19;
+        g.beginPath(); g.arc(fx, fy, 9.5, 0, Math.PI * 2); g.fillStyle = got ? '#1d6f58' : '#2dffb4'; g.fill();
+        g.lineWidth = 2; g.strokeStyle = '#12061f'; g.stroke();
+        g.font = '11px Righteous, Archivo, sans-serif'; g.fillStyle = got ? '#bfffe9' : '#12061f'; g.fillText(got ? '✓' : String(k + 1), fx, fy + 0.5);
       });
     }
     // alvo do desafio
@@ -1600,6 +1762,366 @@ A.addLayer({
   },
 });
 
+// ---------------------------------------------------------------- tudo o que a galera já achou junta
+function unionFound(ps) {
+  const u = new Set(A.found);
+  for (const p of ps) if (!p.me && p.s) for (const id of setOf(p.s)) u.add(id);
+  return u;
+}
+const MEDAL_OF = (pc) => (pc >= 100 ? 100 : pc >= 50 ? 50 : pc >= 25 ? 25 : 0);
+const MEDAL_ICON = { 25: '🥉', 50: '🥈', 100: '🥇' };
+// Social: campeão da semana e meta da galera logo abaixo do pódio
+function galStrip(ps) {
+  const rows = ranked(ps, 'semana').filter((r) => r.v > 0);
+  const lead = rows[0];
+  const last = champsList()[0];
+  const c = countsOf(unionFound(ps));
+  const pct = TRACK_TOTAL ? (100 * c.total) / TRACK_TOTAL : 0;
+  return `<div class="galstrip">
+    <button class="champ" data-act="go-metas"><span class="cup">🏆</span><span class="tx"><b>${lead ? `${esc(lead.p.nome)}${lead.p.me ? ' (você)' : ''} lidera a semana` : 'Ninguém pontuou na semana ainda'}</b>
+      <span>${lead ? `${fmt(lead.v)} ${lead.v === 1 ? 'item' : 'itens'} · ` : ''}acaba em ${untilMonday()}${last ? ` · último campeão: ${esc(last.nome)}` : ''}</span></span>${lead ? ava(lead.p.nome, lead.p.cor, lead.p.me, lead.p.e) : ''}</button>
+    <button class="metaline" data-act="go-metas"><span class="mi">${icon('target')}</span><span class="tx"><b>Meta da galera: ${pctTxt(pct)} do mapa</b><span>${fmt(c.total)} de ${fmt(TRACK_TOTAL)} itens, juntando todo mundo</span></span><span class="pt"><i style="width:${Math.min(100, pct).toFixed(1)}%"></i></span></button>
+  </div>`;
+}
+
+// ---------------------------------------------------------------- campeão da semana
+function champsList() {
+  const c = liveData('camp');
+  if (!c) return [];
+  return Object.entries(c).filter(([k, v]) => okWeek(k) && v && typeof v === 'object' && okId(v.id, 16))
+    .map(([k, v]) => ({ wk: k, id: v.id, nome: clampStr(v.nome, 24) || 'Amigo', cor: okColor(v.cor), e: okEmoji(v.e), w: Math.max(0, +v.w | 0) }))
+    .sort((a, b) => (a.wk < b.wk ? 1 : -1));
+}
+function champCount(id) { return champsList().filter((c) => c.id === id).length; }
+const wkLabel = (k) => { const [y, m, d] = k.split('-').map(Number); return `semana de ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`; };
+// a cada minuto: guarda quem lidera a semana; quando vira a semana, registra o campeão na sala (uma vez só)
+function weekTick() {
+  if (!GIDX || !A.ready || inFrame) return;
+  const wk = weekKey();
+  if (weekSnap && weekSnap.wk !== wk) {
+    const old = weekSnap;
+    if (old.top && old.n >= 2 && sala && okWeek(old.wk)) {
+      if (live.status !== 'on' || Date.now() - (live.onAt || 0) < 10000) return;   // espera a sala carregar para não sobrescrever
+      const have = liveData('camp');
+      if (!(have && have[old.wk])) {
+        const rec = { id: old.top.id, nome: old.top.nome, cor: old.top.cor, e: old.top.e || '', w: old.top.w };
+        setPath(['camp', old.wk], rec); liveSend('/camp/' + old.wk, rec);
+      }
+      const ch = (liveData('camp') || {})[old.wk];
+      if (ch && ch.id === me.id && store.get('leonida:champToast', '') !== old.wk) {
+        store.set('leonida:champToast', old.wk);
+        A.toast('🏆 Você foi o campeão da semana!');
+        A.confetti(innerWidth / 2, 80, { n: 120, power: 12, angle: Math.PI / 2, spread: Math.PI * 1.6 });
+      }
+      checkBadges(true);
+      publishMeSoon();
+    }
+    weekSnap = null;
+  }
+  const ps = players();
+  const rows = ranked(ps, 'semana').filter((r) => r.v > 0);
+  const top = rows[0] ? { id: rows[0].p.id, nome: rows[0].p.nome, cor: rows[0].p.cor, e: rows[0].p.e || '', w: rows[0].v } : null;
+  weekSnap = { wk, top, n: ps.length };
+  store.set('leonida:weekSnap', weekSnap);
+}
+
+// ---------------------------------------------------------------- meta da galera: medalhas de 25, 50 e 100%
+function checkMeta() {
+  if (!GIDX || !sala || !A.ready) return;
+  const ps = players();
+  if (ps.length < 2) return;
+  const c = countsOf(unionFound(ps));
+  const key = 'leonida:meta:' + sala.code;
+  const prev = store.get(key, null);
+  const now = {};
+  GROUPS.forEach((G, k) => { now[G.k] = Math.max(MEDAL_OF((100 * (c.g[G.k] || 0)) / (GTOT[k] || 1)), prev ? prev[G.k] || 0 : 0); });
+  store.set(key, now);
+  if (!prev) return;
+  const up = GROUPS.filter((G) => now[G.k] > (prev[G.k] || 0));
+  if (!up.length) return;
+  const G = up[up.length - 1], st = now[G.k];
+  A.toast(`${MEDAL_ICON[st]} Meta da galera: ${st}% de ${G.n}!`);
+  A.confetti(innerWidth / 2, 80, { n: 90, power: 9, angle: Math.PI / 2, spread: Math.PI * 1.5 });
+}
+
+// ---------------------------------------------------------------- cada um na sua região
+function regionsLeft(u) {
+  const left = new Map();
+  for (let i = 0; i < A.N; i++) {
+    if (!trackable(i) || (A.prefs.hideUE && A.PF[i] & 1) || !A.chapOk(i) || u.has(A.REC[i][9])) continue;
+    const r = A.regionOf(i);
+    left.set(r, (left.get(r) || 0) + 1);
+  }
+  return left;
+}
+// divisão equilibrada: a maior região que sobra vai para quem está com menos coisa até agora
+function splitMap(ps, u) {
+  const people = ps.map((p) => ({ id: p.id, n: 0 }));
+  const map = {};
+  for (const [r, n] of [...regionsLeft(u).entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
+    if (r === 'Sem região') continue;
+    people.sort((a, b) => a.n - b.n || (a.id < b.id ? -1 : 1));
+    map[r] = people[0].id; people[0].n += n;
+  }
+  return map;
+}
+function divisao() {
+  const d = liveData('divisao'), v = d && d.cur;
+  if (!v || typeof v !== 'object' || !v.map || typeof v.map !== 'object') return null;
+  const map = {};
+  let n = 0;
+  for (const k in v.map) { const id = okId(v.map[k], 16), r = clampStr(k, 40); if (id && r && n < 40) { map[r] = id; n++; } }
+  return n ? { t: +v.t || 0, by: okId(v.by, 16) || '', nome: clampStr(v.nome, 24) || 'Amigo', map } : null;
+}
+function divisionCard(ps, u) {
+  const roomPs = ps.filter((p) => p.me || p.live);
+  let h = `<div class="gcard"><h3>${icon('split')}Cada um na sua região</h3>`;
+  if (roomPs.length < 2) return h + `<p>Divide o mapa entre a galera da sala, por regiões, equilibrando o que falta pegar. Assim ninguém caça no mesmo lugar.</p><p class="gnote">Chame a galera para a sala no Social primeiro.</p></div>`;
+  const dv = divisao();
+  if (!dv) return h + `<p>Divide o mapa entre os ${fmt(roomPs.length)} da sala, por regiões, equilibrando o que falta pegar. Cada um vê só a sua parte no mapa.</p><div class="acts"><button class="act primary" data-act="split-new">${icon('split')}Dividir o mapa</button></div></div>`;
+  const left = regionsLeft(u);
+  const byP = new Map();
+  for (const r in dv.map) { const id = dv.map[r]; if (!byP.has(id)) byP.set(id, []); byP.get(id).push(r); }
+  h += `<p>${dv.by === me.id ? 'Você dividiu' : esc(dv.nome) + ' dividiu'} ${ago(dv.t)}. “Ver minha região” mostra no mapa só o que ninguém pegou na sua parte.</p>`;
+  for (const p of roomPs) {
+    const rs = (byP.get(p.id) || []).sort((a, b) => (left.get(b) || 0) - (left.get(a) || 0));
+    const n = rs.reduce((a, r) => a + (left.get(r) || 0), 0);
+    h += `<div class="drow${p.me ? ' me' : ''}">${ava(p.nome, p.cor, p.me, p.e)}<div class="tx"><b>${esc(p.nome)}${p.me ? ' (você)' : ''}</b><span>${rs.length ? esc(rs.join(', ')) : 'entrou depois: divida de novo'}</span></div><span class="num">${fmt(n)}<small>faltam</small></span></div>`;
+  }
+  return h + `<div class="acts"><button class="act primary" data-act="split-show">${icon('map')}Ver minha região</button><button class="act" data-act="split-new">${icon('shuffle')}Dividir de novo</button><button class="act warn" data-act="split-del">${icon('x')}Desfazer</button></div></div>`;
+}
+
+// ---------------------------------------------------------------- aba Metas
+function tabMetas() {
+  const ps = players();
+  let h = '';
+  // campeão da semana
+  const rows = ranked(ps, 'semana').filter((r) => r.v > 0);
+  const champs = champsList();
+  h += `<div class="gcard hl"><h3>${icon('crown')}Campeão da semana</h3>`;
+  if (ps.length < 2) h += '<p>Quem achar mais coisa de segunda a domingo vira o campeão da semana da galera. Chame a galera para a sala no Social.</p>';
+  else if (!rows.length) h += `<p>Ninguém pontuou nesta semana ainda. Acaba em <b>${untilMonday()}</b>.</p>`;
+  else {
+    const lead = rows[0];
+    h += `<div class="champbig">${ava(lead.p.nome, lead.p.cor, lead.p.me, lead.p.e, true)}<div><b>${esc(lead.p.nome)}${lead.p.me ? ' (você)' : ''}</b><span>${fmt(lead.v)} ${lead.v === 1 ? 'item' : 'itens'} nesta semana</span></div></div>
+      <p>Acaba em <b>${untilMonday()}</b>, no domingo à meia-noite.${rows[1] ? ` ${esc(rows[1].p.nome)}${rows[1].p.me ? ' (você)' : ''} vem logo atrás, com ${fmt(rows[1].v)}.` : ''}</p>`;
+  }
+  if (champs.length) {
+    h += '<div class="grp"><h3>Campeões</h3></div>' + champs.slice(0, 8).map((c) => `<div class="drow${c.id === me.id ? ' me' : ''}">${ava(c.nome, c.cor, c.id === me.id, c.e)}<div class="tx"><b>${esc(c.nome)}${c.id === me.id ? ' (você)' : ''}</b><span>${wkLabel(c.wk)}</span></div><span class="num">${fmt(c.w)}<small>itens</small></span></div>`).join('');
+  }
+  h += '</div>';
+  // meta da galera
+  const u = unionFound(ps), c = countsOf(u);
+  const pct = TRACK_TOTAL ? (100 * c.total) / TRACK_TOTAL : 0;
+  h += `<div class="gcard meta"><h3>${icon('target')}Meta da galera</h3><p>${ps.length >= 2 ? `Tudo o que os ${fmt(ps.length)} da galera já acharam, juntos e sem repetir.` : 'Quando a galera entrar na sala, o progresso de todo mundo soma aqui, sem repetir.'}</p>
+    <div class="mbig"><b>${fmt(c.total)}</b><span>de ${fmt(TRACK_TOTAL)} · ${pctTxt(pct)} do mapa</span></div>
+    <div class="pt big"><i style="width:${Math.min(100, pct).toFixed(2)}%"></i></div>
+    <div class="mgrid">${GROUPS.map((G, k) => {
+      const n = c.g[G.k] || 0, tot = GTOT[k] || 1, pc = (100 * n) / tot, md = MEDAL_OF(pc);
+      return `<div class="mrow"><span class="mi" style="color:${G.c}">${icon(G.icon)}</span><b>${esc(G.n)}</b><small>${md ? MEDAL_ICON[md] + ' ' : ''}${pctTxt(pc)}</small><div class="pt"><i style="width:${Math.min(100, pc).toFixed(1)}%;background:${G.c};box-shadow:0 0 8px ${G.c}"></i></div></div>`;
+    }).join('')}</div>
+    <p class="gnote">Medalhas da galera em cada grupo: 🥉 25% · 🥈 50% · 🥇 100%.</p></div>`;
+  h += divisionCard(ps, u);
+  return h;
+}
+
+// ---------------------------------------------------------------- corrida ao vivo
+const RACE_N = 5, RACE_TTL = 6 * 36e5;
+function raceCur() {
+  const c = liveData('corrida'), r = c && c.cur;
+  if (!r || typeof r !== 'object' || !okId(r.id, 16) || !Array.isArray(r.ids)) return null;
+  const ids = r.ids.filter((id) => typeof id === 'string' && A.IDX.has(id)).slice(0, 8);
+  if (!ids.length) return null;
+  return { id: r.id, ids, t0: +r.t0 || 0, by: okId(r.by, 16) || '', nome: clampStr(r.nome, 24) || 'Amigo', cor: okColor(r.cor), e: okEmoji(r.e) };
+}
+function raceLive(r) { return !!r && Date.now() - r.t0 < RACE_TTL && r.t0 <= Date.now() + 6e5; }
+function raceMine(r) {
+  let n = 0;
+  for (const id of r.ids) if (A.found.has(id)) n++;
+  return { n, done: raceDone && raceDone.id === r.id ? +raceDone.done || 0 : 0 };
+}
+function raceScores(r) {
+  const fim = liveData('cfim'), m = fim && fim[r.id] && typeof fim[r.id] === 'object' ? fim[r.id] : {};
+  const out = [];
+  for (const pid in m) {
+    if (!okId(pid, 16) || pid === me.id) continue;
+    const s = m[pid] && typeof m[pid] === 'object' ? m[pid] : {};
+    const done = +s.done || 0;
+    out.push({ id: pid, nome: clampStr(s.nome, 24) || 'Amigo', cor: okColor(s.cor), e: okEmoji(s.e), n: Math.max(0, Math.min(r.ids.length, +s.n | 0)), done: done > r.t0 ? done : 0 });
+  }
+  const mine = raceMine(r);
+  out.push({ id: me.id, nome: myName(), cor: me.cor, e: me.emoji, n: mine.n, done: mine.done, me: true });
+  return out.sort((a, b) => (a.done && b.done ? a.done - b.done : a.done ? -1 : b.done ? 1 : b.n - a.n || (a.me ? -1 : 1)));
+}
+function publishRaceScore(r) {
+  const m = raceMine(r);
+  const rec = { n: m.n, done: m.done, nome: myName(), cor: me.cor, e: me.emoji || '' };
+  setPath(['cfim', r.id, me.id], rec);
+  liveSend('/cfim/' + r.id + '/' + me.id, rec);
+}
+function raceStart() {
+  const all = players(), u = unionFound(all);
+  const cands = candidates(raceCat).filter((i) => !u.has(A.REC[i][9]));
+  if (cands.length < RACE_N) { A.toast(cands.length ? 'Sobrou pouca coisa nessa categoria. Escolha outra.' : 'A galera já pegou tudo dessa categoria!'); return; }
+  const seed = cands[Math.floor(Math.random() * cands.length)];
+  const byD = cands.filter((i) => i !== seed).map((i) => [dist(A.PX[seed], A.PY[seed], A.PX[i], A.PY[i]), i]).sort((a, b) => a[0] - b[0]);
+  const pick = [seed];
+  // perto um do outro, mas não amontoados: pelo menos 120 m entre eles quando dá
+  for (const [, i] of byD) { if (pick.length >= RACE_N) break; if (pick.every((j) => dist(A.PX[i], A.PY[i], A.PX[j], A.PY[j]) >= 120)) pick.push(i); }
+  for (const [, i] of byD) { if (pick.length >= RACE_N) break; if (!pick.includes(i)) pick.push(i); }
+  const r = { id: rid(8), ids: pick.map((i) => A.REC[i][9]), t0: Date.now(), by: me.id, nome: myName(), cor: me.cor, e: me.emoji || '' };
+  // placares de corridas antigas saem da sala
+  const fim = liveData('cfim');
+  if (fim) for (const rk of Object.keys(fim)) { if (okPart(rk) && fim[rk] && typeof fim[rk] === 'object') for (const pid in fim[rk]) if (okPart(pid)) liveSend('/cfim/' + rk + '/' + pid, null); delete fim[rk]; }
+  raceSeen = r.id; store.set('leonida:raceSeen', r.id);
+  raceDone = null; store.set('leonida:raceDone', null);
+  setPath(['corrida', 'cur'], r); liveSend('/corrida/cur', r);
+  publishRaceScore(r);
+  pushFeed({ y: 'r', n: r.ids.length });
+  A.toast(`🏁 Valendo! ${r.ids.length} itens: quem pegar todos primeiro ganha`);
+  A.requestDraw();
+  render();
+}
+function onRaceProgress() {
+  const r = raceCur();
+  if (!raceLive(r)) return;
+  const m = raceMine(r);
+  if (m.n >= r.ids.length && !m.done) {
+    const done = Date.now();
+    raceDone = { id: r.id, done }; store.set('leonida:raceDone', raceDone);
+    const sc = raceScores(r);
+    const won = sc[0] && sc[0].me && sc.length >= 2;
+    if (won) { raceWins++; store.set('leonida:raceWins', raceWins); store.set('leonida:raceWin', r.id); pushFeed({ y: 'v', ms: done - r.t0 }); }
+    A.toast(won ? `🏁 Você ganhou a corrida em ${fmtTime(done - r.t0)}!` : `🏁 Você terminou a corrida em ${fmtTime(done - r.t0)}`);
+    A.confetti(innerWidth / 2, innerHeight * 0.5, { n: won ? 120 : 60, power: won ? 14 : 10 });
+    checkBadges(true);
+    publishMeSoon();
+  }
+  publishRaceScore(r);
+  A.requestDraw();
+}
+function raceCard() {
+  const r = raceCur();
+  const alone = !othersInRoom();
+  let h = `<div class="gcard race${raceLive(r) ? ' hl' : ''}"><h3>${icon('flag')}Corrida ao vivo</h3>`;
+  if (raceLive(r)) {
+    const sc = raceScores(r), mine = sc.find((s) => s.me), win = sc[0] && sc[0].done ? sc[0] : null;
+    h += `<p>${r.by === me.id ? 'Você começou' : esc(r.nome) + ' começou'} ${ago(r.t0)}: ${r.ids.length} itens perto um do outro que ninguém da galera tinha. Quem pegar todos primeiro ganha.</p>
+      <div class="timer" id="rTimer">${fmtTime((mine.done || Date.now()) - r.t0)}</div>`;
+    if (win) h += `<p class="rwin">🏆 ${win.me ? 'Você ganhou' : esc(win.nome) + ' ganhou'} em <b>${fmtTime(win.done - r.t0)}</b></p>`;
+    h += '<div class="rboard">' + sc.map((s, k) => `<div class="rrow${s.me ? ' me' : ''}"><span class="medal">${s.done && k < 3 ? ['🥇', '🥈', '🥉'][k] : k + 1 + 'º'}</span>${ava(s.nome, s.cor, s.me, s.e)}<div class="tx"><b>${esc(s.nome)}${s.me ? ' (você)' : ''}</b><div class="pt"><i style="width:${((100 * s.n) / r.ids.length).toFixed(0)}%"></i></div></div><span class="num">${s.done ? fmtTime(s.done - r.t0) : `${s.n}/${r.ids.length}`}</span></div>`).join('') + '</div>';
+    h += r.ids.map((id) => { const i = A.IDX.get(id); return i == null ? '' : pinRow(i, A.found.has(id) ? `<span class="num ok">${icon('check')}</span>` : ''); }).join('');
+    h += `<div class="acts"><button class="act primary" data-act="race-show">${icon('map')}Ver no mapa</button>${mine.done || win || r.by === me.id ? `<button class="act" data-act="race-new">${icon('flag')}Nova corrida</button>` : ''}</div>`;
+    if (alone) h += '<p class="gnote">Só você na sala por enquanto. Chame a galera no Social: quem entrar vê a corrida e o placar na hora.</p>';
+    return h + '</div>';
+  }
+  h += `<p>Sorteia ${RACE_N} itens perto um do outro que ninguém da galera pegou. Todo mundo da sala recebe na hora e o placar se atualiza sozinho.</p>
+    <div class="chiprow">${ROLE.map(([k, n]) => `<button class="chip" data-act="race-cat" data-k="${k}" aria-pressed="${k === raceCat}">${n}</button>`).join('')}</div>
+    <div class="acts"><button class="act primary" data-act="race-start">${icon('flag')}Começar corrida</button></div>`;
+  if (r) {
+    const sc = raceScores(r), win = sc[0] && sc[0].done ? sc[0] : null;
+    h += `<p class="gnote">Última corrida: ${win ? `${win.me ? 'você ganhou' : esc(win.nome) + ' ganhou'} em ${fmtTime(win.done - r.t0)}` : 'ninguém terminou a tempo'}.</p>`;
+  }
+  if (alone) h += '<p class="gnote">Fica mais legal com a galera na sala (Social → Chamar a galera).</p>';
+  return h + '</div>';
+}
+
+// ---------------------------------------------------------------- avisos do que chega da sala
+function liveEvents() {
+  if (!A.ready) return;
+  const r = raceCur();
+  if (r && r.id !== raceSeen) {
+    raceSeen = r.id; store.set('leonida:raceSeen', r.id);
+    if (r.by !== me.id && raceLive(r) && Date.now() - r.t0 < 20 * 60000) {
+      A.toast(`🏁 ${r.nome} começou uma corrida! Abra Galera → Desafio.`);
+      publishRaceScore(r);
+      A.requestDraw();
+    }
+  }
+  if (raceLive(r)) {
+    const sc = raceScores(r), w = sc[0];
+    if (w && w.done && store.get('leonida:raceWin', '') !== r.id) {
+      store.set('leonida:raceWin', r.id);
+      if (!w.me) A.toast(`🏁 ${w.nome} ganhou a corrida em ${fmtTime(w.done - r.t0)}!`);
+    }
+  }
+  const dv = divisao();
+  if (dv && dv.t > (+store.get('leonida:divSeen', 0) || 0)) {
+    store.set('leonida:divSeen', dv.t);
+    if (dv.by !== me.id && Date.now() - dv.t < 864e5) {
+      const mine = Object.keys(dv.map).filter((k) => dv.map[k] === me.id);
+      A.toast(mine.length ? `${dv.nome} dividiu o mapa. Sua parte: ${mine.slice(0, 3).join(', ')}${mine.length > 3 ? '…' : ''}` : `${dv.nome} dividiu o mapa da galera`);
+    }
+  }
+  checkMeta();
+}
+
+// ---------------------------------------------------------------- sua garagem (Perfil)
+function garageCard() {
+  const g = myGarage();
+  let h = `<div class="gcard"><h3>${icon('key-round')}Sua garagem</h3>`;
+  if (!g.n) return h + '<p>Registrou um carro raro? Abra o pino dele e toque em <b>Registrei: pôr na garagem</b>. Aqui aparece quanto sua coleção vale, e a galera vê no ranking da garagem.</p></div>';
+  h += `<div class="stat3 money3"><div><b>${fmt(g.n)}</b><span>carro${g.n === 1 ? '' : 's'}</span></div><div><b>${fmtMoney(g.val)}</b><span>valem na venda</span></div><div><b>${fmtMoney(g.reg)}</b><span>pagos de registro</span></div></div>`;
+  const list = [...A.garage].map((id) => A.IDX.get(id)).filter((i) => i != null).map((i) => [i, (A.vehicleValue(i) || [0])[0] || 0]).sort((a, b) => b[1] - a[1]);
+  h += list.slice(0, 30).map(([i, v]) => `<button class="hitem" data-act="pin" data-i="${i}">${thumb(i)}<span class="tx"><b>${esc(A.nameOf(i))}</b><span>${v ? fmtMoney(v) + ' na venda' : 'sem preço catalogado'}</span></span>${icon('chevron-right')}</button>`).join('');
+  return h + '</div>';
+}
+document.addEventListener('leonida:garage', () => {
+  publishMeSoon(); checkBadges(true);
+  if (sheet.classList.contains('open') && (gtab === 'perfil' || gtab === 'lucro') && !typing()) render();
+});
+
+// ---------------------------------------------------------------- rota do lucro
+const BUYER_IDS = { moses: 'fence-007', randy: 'fence-009' };
+const TRN = { n: 'sem rastreador', s: 'rastreador normal', a: 'rastreador avançado', v: 'rastreador varia', '': 'rastreador desconhecido' };
+let PNS = null;
+function pnsList() {
+  if (!PNS) { PNS = []; for (let k = 1; k <= 40; k++) { const i = A.IDX.get('pay-n-spray-' + String(k).padStart(3, '0')); if (i != null) PNS.push(i); } }
+  return PNS;
+}
+function nearestOf(list, x, y) {
+  let b = -1, bd = Infinity;
+  for (const j of list) { const d = dist(x, y, A.PX[j], A.PY[j]); if (d < bd) { bd = d; b = j; } }
+  return [b, bd];
+}
+function profitRows() {
+  const chap = A.prefs.chap || 0, all = !chap || chap >= 7;
+  const canMoses = all || chap >= 2, canPNS = all || chap >= 3, canPNSadv = all || chap >= 4;
+  const moses = A.IDX.get(BUYER_IDS.moses), randy = A.IDX.get(BUYER_IDS.randy), pns = pnsList();
+  const sx0 = here ? here.x : A.view.cx, sy0 = here ? here.y : A.view.cy;
+  const rows = [];
+  for (let i = 0; i < A.N; i++) {
+    if (catOf(i).k !== 'carro' || A.PF[i] & 128 || A.garage.has(A.REC[i][9]) || !A.chapOk(i) || (A.prefs.hideUE && A.PF[i] & 1)) continue;
+    const v = A.vehicleValue(i);
+    if (!v || !(v[0] > 0)) continue;
+    const tr = v[2] || '', x = A.PX[i], y = A.PY[i];
+    if (tr === 'm') continue;
+    const opts = [];
+    if (tr === 'n' && canMoses && moses != null) opts.push([moses, dist(x, y, A.PX[moses], A.PY[moses])]);
+    if (tr !== 'a' && canPNS && pns.length) opts.push(nearestOf(pns, x, y));
+    if (tr === 'a') { if (randy != null) opts.push([randy, dist(x, y, A.PX[randy], A.PY[randy])]); if (canPNSadv && pns.length) opts.push(nearestOf(pns, x, y)); }
+    if (!opts.length) continue;
+    opts.sort((a, b) => a[1] - b[1]);
+    const [b, d2] = opts[0], d1 = dist(sx0, sy0, x, y);
+    rows.push({ i, b, sell: v[0], tr, d1, d2, score: v[0] / (d1 + d2 + 800) });
+  }
+  rows.sort(lucroSort === 'preco' ? (a, b) => b.sell - a.sell || a.d1 - b.d1 : (a, b) => b.score - a.score);
+  return rows;
+}
+function tabLucro() {
+  const rows = profitRows();
+  const chap = A.prefs.chap || 0;
+  let h = `<div class="gcard hl"><h3>${icon('banknote')}Rota do lucro</h3>
+    <p>Os carros raros que mais compensam pegar e vender, ${here ? 'saindo de onde você está' : 'saindo do meio do mapa na tela (marque onde você está para ficar certinho)'}. Pesa o preço de venda, a distância até o carro e até quem compra.</p>
+    <div class="chiprow"><button class="chip" data-act="lucro-sort" data-k="km" aria-pressed="${lucroSort === 'km'}">Melhor pela distância</button><button class="chip" data-act="lucro-sort" data-k="preco" aria-pressed="${lucroSort === 'preco'}">Mais caros</button></div>`;
+  if (rows.length >= 3) h += `<p class="ltot">Os 3 primeiros valem <b>${fmtMoney(rows[0].sell + rows[1].sell + rows[2].sell)}</b> na venda.</p>`;
+  h += `<div class="acts">${rows.length ? `<button class="act primary" data-act="lucro-hunt">${icon('route')}Caçada com os 3 melhores</button>` : ''}<button class="act" data-act="lucro-here">${icon('locate-fixed')}${here ? 'Mudar onde estou' : 'Marcar onde estou'}</button></div>
+    <p class="gnote">Pay ’n’ Spray compra até 3 carros por dia. Sem rastreador: o Moses compra (a partir do Capítulo 2). Rastreador avançado: só o Randy, se o carro estiver na lista dele. Carro batido vale menos.</p></div>`;
+  if (!rows.length) return h + `<p class="gnote">${chap && chap < 2 ? 'Vender carro libera no Capítulo 2, com o Moses. Mude o capítulo em Camadas → Opções.' : 'Nenhum carro com preço sobrando por aqui. Ou você já pegou todos!'}</p>`;
+  h += rows.slice(0, 8).map((r, k) => `<button class="hitem lrow" data-act="lucro-show" data-i="${r.i}" data-b="${r.b}"><span class="lk">${k + 1}</span>${thumb(r.i)}<span class="tx"><b>${esc(A.nameOf(r.i))}</b><span>Vende: ${esc(A.nameOf(r.b))}, a ${fmtDist(r.d2)}${here ? ` · carro a ${fmtDist(r.d1)} de você` : ''} · ${TRN[r.tr] || TRN['']}${r.tr === 'v' || !r.tr ? ' (escaneie antes)' : ''}</span></span><span class="num money">${fmtMoney(r.sell)}</span></button>`).join('');
+  return h + '<p class="gnote">Toque num carro para ver o caminho até quem compra. Preços do scan do WAiNK (NiaDB e guias citados no cartão de cada carro).</p>';
+}
+
 // ---------------------------------------------------------------- ranking sempre à vista no mapa
 const pill = document.createElement('button');
 pill.id = 'rankPill';
@@ -1653,6 +2175,8 @@ function boot() {
   buildOrder();
   buildGroups();
   checkBadges(false);
+  setTimeout(weekTick, 12000);
+  setInterval(weekTick, 60000);
   renderPill();
   ensureSala();
   if (sala) liveStart();

@@ -42,7 +42,10 @@ const RANKOF = new Map();
 let LABELS = [];
 let enabled = null;
 const found = new Set(store.get('gta6map:found', []));
-const prefs = Object.assign({ hideFound: false, labels: true, hideUE: false, cats: null, tag: 0 }, store.get('gta6map:prefs', {}));
+const prefs = Object.assign({ hideFound: false, labels: true, hideUE: false, cats: null, tag: 0, chap: 0, heat: false }, store.get('gta6map:prefs', {}));
+// garagem: carros que você registrou (fica no aparelho; o Social mostra para a galera)
+const garage = new Set(store.get('leonida:garage', []));
+const CHAP_NAMES = ['Desligado', 'Cap. 1', 'Cap. 2', 'Cap. 3', 'Cap. 4', 'Cap. 5', 'Final', 'Terminei'];
 let tagFilter = 0;
 let sel = -1, selT0 = 0;
 let hits = [];
@@ -60,7 +63,7 @@ const TAGS = [
   { b: 64, n: 'Sem rastreador', one: 'Sem rastreador', parent: 'carro', icon: 'radar', w: 'sem rastreador moses vender' },
 ];
 const TAGCOUNT = {};
-const RANKTAB = { valor: 'Mais valiosos', moses: 'Sem rastreador', casas: 'Casas com loot', carros: 'Carros', armas: 'Armas', silenciadas: 'Com silenciador', blindados: 'Blindados' };
+const RANKTAB = { valor: 'Mais valiosos', moses: 'Sem rastreador', casas: 'Casas com loot', perdiveis: 'Perdíveis', carros: 'Carros', armas: 'Armas', silenciadas: 'Com silenciador', blindados: 'Blindados' };
 
 // ---------------------------------------------------------------- tamanho
 function topInset() { return Math.max(130, Math.round($('top').getBoundingClientRect().bottom) + 14); }
@@ -358,9 +361,11 @@ function computeVis() {
       if (v && prefs.hideFound && PF[i] & 128) v = 0;
     }
     if (v && prefs.hideUE && PF[i] & 1) v = 0;
+    if (v && !chapOk(i)) v = 0;
     VIS[i] = v;
   }
   clusterCache.clear();
+  heatDirty = true;
   if (!REDUCED && N && booted) popT0 = performance.now();
   updateInfo();
   requestDraw();
@@ -478,13 +483,97 @@ function drawAreas() {
 }
 
 // ---------------------------------------------------------------- pinos
-let popK = 1;
+// ---------------------------------------------------------------- mapa de calor do que falta
+let heat = null, heatDirty = true;
+const HX0 = -10800, HX1 = 4200, HY0 = -8900, HY1 = 10800, HG = 4;
+function buildHeat() {
+  heatDirty = false;
+  const cw = 250, ch = Math.round(cw * (HY1 - HY0) / (HX1 - HX0));
+  const g = new Float32Array(cw * ch);
+  let any = 0;
+  for (let i = 0; i < N; i++) {
+    if (!VIS[i] || PF[i] & 128 || CATS[PC[i]].t !== 1) continue;
+    const gx = Math.floor((PX[i] - HX0) / (HX1 - HX0) * cw), gy = Math.floor((HY1 - PY[i]) / (HY1 - HY0) * ch);
+    if (gx < 0 || gy < 0 || gx >= cw || gy >= ch) continue;
+    g[gy * cw + gx] += 1; any++;
+  }
+  if (!any) { heat = null; return; }
+  const tmp = new Float32Array(cw * ch);
+  const blur = (src, dst, r, horiz) => {
+    const n = horiz ? cw : ch, m = horiz ? ch : cw;
+    for (let a = 0; a < m; a++) {
+      let acc = 0;
+      const at = (b) => (horiz ? a * cw + b : b * cw + a);
+      for (let b = -r; b <= r; b++) if (b >= 0 && b < n) acc += src[at(b)];
+      for (let b = 0; b < n; b++) {
+        dst[at(b)] = acc / (2 * r + 1);
+        const out = b - r, inn = b + r + 1;
+        if (out >= 0) acc -= src[at(out)];
+        if (inn < n) acc += src[at(inn)];
+      }
+    }
+  };
+  for (let pass = 0; pass < 2; pass++) { blur(g, tmp, HG, true); blur(tmp, g, HG, false); }
+  let mx = 0;
+  for (let k = 0; k < g.length; k++) if (g[k] > mx) mx = g[k];
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+  const c2 = cv.getContext('2d'), img = c2.createImageData(cw, ch), px = img.data;
+  const STOPS = [[0, [34, 230, 255, 0]], [0.12, [34, 230, 255, 70]], [0.35, [45, 255, 180, 140]], [0.6, [255, 210, 63, 200]], [0.82, [255, 140, 66, 225]], [1, [255, 250, 220, 240]]];
+  const lk = Math.log1p(mx * 6);
+  for (let k = 0; k < g.length; k++) {
+    const v = Math.log1p(g[k] * 6) / lk;
+    if (v < 0.05) continue;
+    let s0 = STOPS[0], s1 = STOPS[STOPS.length - 1];
+    for (let j = 1; j < STOPS.length; j++) if (v <= STOPS[j][0]) { s0 = STOPS[j - 1]; s1 = STOPS[j]; break; }
+    const t = (v - s0[0]) / Math.max(1e-6, s1[0] - s0[0]);
+    for (let q = 0; q < 4; q++) px[k * 4 + q] = s0[1][q] + (s1[1][q] - s0[1][q]) * t;
+  }
+  c2.putImageData(img, 0, 0);
+  heat = cv;
+}
+function drawHeat() {
+  if (!prefs.heat || !N) return;
+  if (heatDirty) buildHeat();
+  if (!heat) return;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.save();
+  const a = Math.max(0.3, Math.min(0.9, 1.1 - view.s * 0.9));
+  ctx.fillStyle = `rgba(8,2,20,${(0.5 * a).toFixed(3)})`;
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = a;
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(heat, sx(HX0), sy(HY1), (HX1 - HX0) * view.s, (HY1 - HY0) * view.s);
+  ctx.restore();
+}
+// modo sem spoiler: o item já liberou no capítulo em que a pessoa está?
+function chapOk(i) { if (!prefs.chap || prefs.chap >= 7) return true; const ex = REC[i][15]; return !(ex && ex.c && ex.c[0] > prefs.chap); }
+function regionOf(i) {
+  const a = areaOf(i);
+  if (!a) return 'Sem região';
+  let r = a.split(', ').pop();
+  if (/^(Oceano Atlântico|Golfo de Leonida|Estreito de Leonida)$/.test(r)) return 'No mar';
+  if (r === 'Mariana County' || r === 'Gloriana Key') return 'Condado de Mariana';
+  if (r === 'Millport Basin') return 'Condado de Lummox';
+  return r;
+}
+function toggleHeat(on) {
+  prefs.heat = on == null ? !prefs.heat : !!on; savePrefs(); heatDirty = true; requestDraw();
+  const b = $('heatBtn'); if (b) b.setAttribute('aria-pressed', String(prefs.heat));
+  if (prefs.heat) {
+    const cnt = {};
+    for (let i = 0; i < N; i++) if (VIS[i] && !(PF[i] & 128) && CATS[PC[i]].t === 1) { const r = regionOf(i); cnt[r] = (cnt[r] || 0) + 1; }
+    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+    toast(top ? `Mapa de calor ligado. Onde mais falta: ${top[0]} (${fmt(top[1])})` : 'Mapa de calor ligado');
+  } else toast('Mapa de calor desligado');
+}
+
+let popK = 1, PA = 1;
 function putPin(i, x, y, big) {
   const spr = SPR.pin[PC[i]];
   const S = (PIN_R + PAD) * 2 * (big ? 1.3 : popK);
   const fx = Math.round(x * DPR) / DPR, fy = Math.round(y * DPR) / DPR;
   const isF = PF[i] & 128;
-  if (isF && !big) ctx.globalAlpha = 0.45;
+  ctx.globalAlpha = big ? 1 : (isF ? 0.45 : 1) * PA;
   ctx.drawImage(spr, fx - S / 2, fy - S / 2, S, S);
   ctx.globalAlpha = 1;
   if (isF) ctx.drawImage(SPR.chk, fx + (big ? 6 : 4), fy - (big ? 22 : 18), 18, 18);
@@ -523,6 +612,7 @@ function drawPins(now, layer) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const pt = (now - popT0) / POP_MS;
   popK = pt >= 0 && pt < 1 ? Math.max(0.05, easeOutBack(pt)) : 1;
+  PA = prefs.heat && view.s < 0.16 ? 0.5 : 1;
   if (layer.mode === 1) {
     for (const i of layer.items) putPin(i, sx(PX[i]), sy(PY[i]), false);
   } else {
@@ -534,7 +624,7 @@ function drawPins(now, layer) {
       const x = Math.round(sx(c.x) * DPR) / DPR, y = Math.round(sy(c.y) * DPR) / DPR;
       const S = (r + 10) * 2;
       if (popK !== 1) ctx.setTransform(DPR * popK, 0, 0, DPR * popK, DPR * x * (1 - popK), DPR * y * (1 - popK));
-      if (c.f === c.n) ctx.globalAlpha = 0.5;
+      ctx.globalAlpha = (c.f === c.n ? 0.5 : 1) * PA;
       ctx.drawImage(SPR.clu[k], x - S / 2, y - S / 2, S, S);
       let a0 = -Math.PI / 2;
       ctx.lineWidth = 3.4;
@@ -578,6 +668,7 @@ const LAYERS = [];
 function draw(now = performance.now()) {
   frameNo++;
   drawTiles();
+  drawHeat();
   drawAreas();
   for (const ly of LAYERS) if (ly.under) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.under(ctx, now); }
   const layer = pinLayer();
@@ -765,10 +856,21 @@ function vehicleCard(v) {
   return `<div class="vcard">
     <div class="vrow" style="--j:0"><span>${icon('banknote')}Venda</span><b${sell ? ` data-to="${sell}" data-pre="US$ "` : ''}>${sell ? brl(sell) : '—'}</b></div>
     <div class="vrow" style="--j:1"><span>${icon('receipt')}Registro</span><b${reg ? ` data-to="${reg}" data-pre="US$ "` : ''}>${reg ? brl(reg) : '—'}</b></div>
-    <div class="vrow tr ${tr || 'x'}" style="--j:2"><span>${icon('radar')}Rastreador</span><b>${tr ? TRK[tr] : 'Não catalogado'}</b></div>
+    <div class="vrow tr ${tr || 'unk'}" style="--j:2"><span>${icon('radar')}Rastreador</span><b>${tr ? TRK[tr] : 'Não catalogado'}</b></div>
     <p class="vtip">${tr ? TRK_TIP[tr] : 'Escaneie com o WAiNK para ver o rastreador: é ele que decide quem compra o carro.'}</p>
-    <p class="vsrc">${srcs ? 'Números do scan do WAiNK, segundo ' + srcs + '. ' : ''}Carro batido vende por menos.</p></div>`;
+    <p class="vsrc">${srcs ? 'Números do scan do WAiNK, segundo ' + srcs + '. ' : ''}Carro batido vende por menos.</p>${garageBtn()}</div>`;
 }
+const garageBtn = () => `<button class="act garbtn${sel >= 0 && garage.has(REC[sel][9]) ? ' done' : ''}" id="garBtn">${icon('key-round')}${sel >= 0 && garage.has(REC[sel][9]) ? 'Na sua garagem' : 'Registrei: pôr na garagem'}</button>`;
+function toggleGarage(i) {
+  const id = REC[i][9];
+  if (garage.has(id)) { garage.delete(id); toast('Tirado da sua garagem'); }
+  else { garage.add(id); toast('Na sua garagem!'); confettiAt($('garBtn'), { n: 26, power: 7, colors: ['#ffd23f', '#ff8c42', '#ffffff'] }); }
+  store.set('leonida:garage', [...garage]);
+  document.dispatchEvent(new CustomEvent('leonida:garage'));
+  const b = $('garBtn');
+  if (b) { b.classList.toggle('done', garage.has(id)); b.innerHTML = icon('key-round') + (garage.has(id) ? 'Na sua garagem' : 'Registrei: pôr na garagem'); }
+}
+const vehicleValue = (i) => { const ex = REC[i] && REC[i][15]; return ex && ex.v ? ex.v : null; };
 const vehicleNote = (art) => (['plane', 'heli', 'boat'].includes(art)
   ? `<div class="vcard none"><p class="vtip">${icon('radar')}Barcos e aeronaves não dá para vender, e registrar também não.</p></div>`
   : art === 'bicycle' ? '' : `<div class="vcard none"><p class="vtip">${icon('scan-line')}Preço deste ainda não catalogado. Escaneie com o WAiNK: aparecem a venda, o registro e o rastreador.</p></div>`);
@@ -798,6 +900,9 @@ function select(i, opt = {}) {
   for (const t of TAGS) if (PT[i] & t.b) tags.push(`<span class="tag t">${icon(t.icon)}${esc(t.one)}</span>`);
   if (!norm(typ).startsWith(norm(cat.n).split(' ')[0].replace(/s$/, ''))) tags.push(`<span class="tag">${esc(cat.n)}</span>`);
   if (flags & 1) tags.push('<span class="tag ue">Só na Edição Ultimate</span>');
+  const exc = r[15] && r[15].c;
+  if (r[15] && r[15].m) tags.push(`<span class="tag miss">${icon('hourglass')}Perdível${exc && exc[1] ? ` · até o Cap. ${exc[1] >= 6 ? 'final' : exc[1]}` : ''}</span>`);
+  else if (exc && exc[0] > 1) tags.push(`<span class="tag chap">Libera no ${exc[0] >= 6 ? 'capítulo final' : 'Capítulo ' + exc[0]}</span>`);
   if (flags & 16) tags.push('<span class="tag ap">Posição aproximada</span>');
   if (flags & 2) tags.push('<span class="tag">Relato da comunidade</span>');
   const trackable = cat.t === 1;
@@ -848,6 +953,7 @@ function select(i, opt = {}) {
     countUp(pinBody);
   } else if (opt.keepScroll) pinBody.classList.remove('stag');
   for (const hb of pinBody.querySelectorAll('.hitem')) hb.onclick = () => { const j = +hb.dataset.hi; reveal(j); select(j, { fly: 'zoom' }); };
+  const gb = $('garBtn'); if (gb) gb.onclick = () => toggleGarage(i);
   if (trackable) $('pinFound').onclick = () => toggleFound(i);
   $('pinNext').onclick = () => nextNearby(i);
   if (typeof API.onPinSheet === 'function') { try { API.onPinSheet(i, pinBody); } catch (err) { console.error(err); } }
@@ -1089,6 +1195,9 @@ function renderLayers() {
       ${opt('oHide', 'Ocultar os já encontrados', 'Some do mapa o que você marcou', prefs.hideFound)}
       ${opt('oLab', 'Nomes das regiões', 'Cidades, bairros, ilhas e águas no mapa', prefs.labels)}
       ${opt('oUE', 'Tenho só a Edição Standard', 'Esconde o que é exclusivo da Edição Ultimate', prefs.hideUE)}
+      ${opt('oHeat', 'Mapa de calor', 'Mostra as regiões onde mais falta coisa para pegar', prefs.heat)}
+      <div class="chapsel"><b>Modo sem spoiler</b><span>Em que capítulo você está? O mapa esconde o que só libera depois.</span>
+        <div class="chiprow scroll">${CHAP_NAMES.map((n, k) => `<button class="chip" data-chap="${k}" aria-pressed="${(prefs.chap || 0) === k}">${n}</button>`).join('')}</div></div>
     </div>
     <div class="danger"><button class="act warn" id="oReset">${icon('undo-2')}Zerar progresso</button><span id="oResetMsg" class="credits" style="margin:0"></span></div>
     <div class="credits">
@@ -1104,6 +1213,11 @@ function renderLayers() {
     $('oHide').onclick = () => { prefs.hideFound = !prefs.hideFound; savePrefs(); computeVis(); renderLayers(); };
     $('oLab').onclick = () => { prefs.labels = !prefs.labels; savePrefs(); renderLayers(); requestDraw(); };
     $('oUE').onclick = () => { prefs.hideUE = !prefs.hideUE; savePrefs(); computeVis(); renderLayers(); };
+    $('oHeat').onclick = () => { toggleHeat(); renderLayers(); };
+    for (const b of body.querySelectorAll('[data-chap]')) b.onclick = () => {
+      prefs.chap = +b.dataset.chap; savePrefs(); computeVis(); renderLayers();
+      toast(prefs.chap && prefs.chap < 7 ? `Sem spoiler: mostrando até o ${prefs.chap >= 6 ? 'capítulo final' : 'Capítulo ' + prefs.chap}` : 'Mostrando tudo');
+    };
     let armed = false;
     $('oReset').onclick = () => {
       if (!armed) { armed = true; $('oResetMsg').textContent = 'Toque de novo para apagar tudo que você marcou.'; setTimeout(() => { armed = false; const m = $('oResetMsg'); if (m) m.textContent = ''; }, 4000); return; }
@@ -1282,6 +1396,8 @@ results.addEventListener('click', (e) => {
 $('zin').onclick = () => zoomBy(2);
 $('zout').onclick = () => zoomBy(0.5);
 $('zfit').onclick = () => { const v = fitView(); flyTo(v.cx, v.cy, v.s, 700); };
+$('heatBtn').onclick = () => toggleHeat();
+$('heatBtn').setAttribute('aria-pressed', String(!!prefs.heat));
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (typeof API.tapMode === 'function' && typeof API.cancelTapMode === 'function') { API.cancelTapMode(); return; }
@@ -1291,13 +1407,23 @@ document.addEventListener('keydown', (e) => {
   else if (layers.classList.contains('open')) closeLayers();
   else if (sel >= 0) closePin();
 });
-let toastT = 0;
-function hideToast() { clearTimeout(toastT); $('toast').classList.remove('show'); }
+let toastT = 0, toastImp = 0;
+const toastQ = [];
+// avisos importantes (corrida, campeão, meta, medalha) não são atropelados: o próximo espera a vez
+const IMPORTANT = /^(🏁|🏆|👑|🥇|🥈|🥉|Medalha nova)/;
+function hideToast() { clearTimeout(toastT); toastQ.length = 0; toastImp = 0; $('toast').classList.remove('show'); }
 function toast(msg) {
+  if (performance.now() < toastImp) { if (!toastQ.includes(msg) && toastQ.length < 3) toastQ.push(msg); return; }
+  showToast(msg);
+}
+function showToast(msg) {
   const t = $('toast');
   t.style.top = document.body.classList.contains('sheet-open') ? 'calc(env(safe-area-inset-top,0px) + 10px)' : Math.round($('top').getBoundingClientRect().bottom + 8) + 'px';
-  t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
+  t.textContent = msg; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+  const imp = IMPORTANT.test(msg);
+  toastImp = imp ? performance.now() + 1800 : 0;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => { if (toastQ.length) showToast(toastQ.shift()); else { toastImp = 0; t.classList.remove('show'); } }, imp ? 2700 : 2200);
 }
 function updateInfo() {
   if (!N) return;
@@ -1452,6 +1578,7 @@ const API = window.LEONIDA = {
   get VIS() { return VIS; }, get IDX() { return IDX; }, get view() { return view; }, get W() { return W; }, get H() { return H; },
   get sel() { return sel; }, get mask() { return mask; }, get TAGS() { return TAGS; },
   found, foundAt, prefs, store, esc, norm, fmt, icon, tint, nameOf, areaOf, doneWord, variant, confetti, confettiAt, REDUCED,
+  garage, vehicleValue, regionOf, toggleHeat, shotUrl, wireShots, chapOk,
   sx, sy, wx, wy, toast, hideToast, flyTo, requestDraw, topInset, isWide,
   select(i, opt) { reveal(i); select(i, Object.assign({ fly: 'zoom' }, opt)); },
   refreshPin() { if (sel >= 0) select(sel, { keepScroll: true, keepPulse: true }); },
