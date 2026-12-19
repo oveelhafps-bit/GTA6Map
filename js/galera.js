@@ -154,6 +154,9 @@ const BADGES = [
   { k: 'geo1', n: 'Olho de águia', d: 'Foto a menos de 200 m', icon: 'camera', test: (c, p) => p.gb > 0 && p.gb <= 200 },
   { k: 'quiz1', n: 'Sabichão', d: 'Quiz com tudo certo', icon: 'brain', test: (c, p) => (p.qz || 0) >= 1 },
   { k: 'terr3', n: 'Dono do pedaço', d: 'Dono de 3 territórios', icon: 'swords', test: (c, p) => (p.terr || 0) >= 3 },
+  { k: 'cd1', n: 'Caçada do dia', d: 'Completou uma caçada do dia', icon: 'sunset', test: (c, p) => (p.cd || 0) >= 1 },
+  { k: 'cd7', n: 'Caçador diário', d: '7 caçadas do dia completas', icon: 'sunset', test: (c, p) => (p.cd || 0) >= 7 },
+  { k: 'reg1', n: 'Região zerada', d: 'Pegou tudo de uma região', icon: 'map', test: (c, p) => (p.rz || 0) >= 1 },
 ];
 let GIDX = null, GTOT = null, TRACK_TOTAL = 0;
 function buildGroups() {
@@ -188,7 +191,7 @@ function checkBadges(announce) {
   if (!GIDX) return;
   const g = myGarage();
   const sk = myStreak();
-  const got = badgesOf(countsOf(A.found), { w: weekCount(), ch: records.length, rw: raceWins, camp: champCount(me.id), gar: [g.n, g.val], stk: [sk.cur, sk.best], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, terr: REGI ? terrOwners(players()).per[me.id] || 0 : 0 }).map((b) => b.k);
+  const got = badgesOf(countsOf(A.found), { w: weekCount(), ch: records.length, rw: raceWins, camp: champCount(me.id), gar: [g.n, g.val], stk: [sk.cur, sk.best], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, terr: REGI ? terrOwners(players()).per[me.id] || 0 : 0, cd: dailyDays.length, rz: regDone() }).map((b) => b.k);
   const fresh = got.filter((k) => !myBadges.has(k));
   if (!fresh.length) return;
   for (const k of fresh) myBadges.add(k);
@@ -350,7 +353,7 @@ function pastedLink(text) {
 
 // ---------------------------------------------------------------- painel
 const sheet = $('galera'), body = $('galBody');
-const TABS = [['social', 'Social'], ['perfil', 'Perfil'], ['metas', 'Metas'], ['jogos', 'Jogos'], ['desafio', 'Desafio'], ['lucro', 'Lucro'], ['cacadas', 'Caçadas'], ['pinos', 'Pinos'], ['perto', 'Perto de mim']];
+const TABS = [['social', 'Social'], ['perfil', 'Perfil'], ['album', 'Álbum'], ['metas', 'Metas'], ['jogos', 'Jogos'], ['desafio', 'Desafio'], ['lucro', 'Lucro'], ['cacadas', 'Caçadas'], ['pinos', 'Pinos'], ['perto', 'Perto de mim']];
 function openGalera(tab) {
   if (tab) gtab = tab;
   podAnim = true;
@@ -387,7 +390,7 @@ function render() {
   let h = '';
   if (linkBox) h += `<div class="gcard hl"><h3>Copie o link</h3><p>Não deu para copiar sozinho aqui. Segure o texto abaixo, copie e cole no grupo.</p><div class="fld"><textarea readonly id="gLinkBox">${esc(linkBox)}</textarea></div><div class="acts"><button class="act" data-act="linkbox-close">Fechar</button></div></div>`;
   if (!A.ready) h += '<p class="gnote">Carregando os locais…</p>';
-  else h += ({ social: tabSocial, perto: tabPerto, cacadas: tabCacadas, pinos: tabPinos, desafio: tabDesafio, perfil: tabPerfil, metas: tabMetas, lucro: tabLucro, jogos: tabJogos })[gtab]();
+  else h += ({ social: tabSocial, perto: tabPerto, cacadas: tabCacadas, pinos: tabPinos, desafio: tabDesafio, perfil: tabPerfil, metas: tabMetas, lucro: tabLucro, jogos: tabJogos, album: tabAlbum })[gtab]();
   body.innerHTML = h;
   podAnim = false;
   A.wireShots(body);
@@ -438,7 +441,7 @@ function players() {
   const map = new Map();
   const g = myGarage();
   const sk = myStreak(), ms = misState();
-  map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, e: me.emoji, f: me.frase, ch: records.length, q: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, t: Date.now(), v: Date.now(), me: true });
+  map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, e: me.emoji, f: me.frase, ch: records.length, q: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, cd: dailyDays.length, rz: regDone(), t: Date.now(), v: Date.now(), me: true });
   for (const f of friends) if (f.id !== me.id) map.set(f.id, Object.assign({}, f, { saved: true, w: f.t >= weekStart() ? f.w || 0 : 0, d: f.t >= dayStart() ? f.d || 0 : 0 }));
   const lp = liveData('jogadores');
   if (lp) for (const id in lp) {
@@ -453,6 +456,7 @@ function players() {
       gar: okGar(p.gar), rw: Math.max(0, Math.min(9999, +p.rw | 0)),
       stk: t && dayKeyOf(t) >= dayShift(dayKeyOf(Date.now()), -1) ? okPair(p.stk, 9999) : [0, okPair(p.stk, 9999)[1]],
       mw: okMw(p.mw), mwn: Math.max(0, Math.min(9999, +p.mwn | 0)), gb: Math.max(0, Math.min(1e6, +p.gb | 0)), qz: Math.max(0, Math.min(9999, +p.qz | 0)),
+      cd: Math.max(0, Math.min(9999, +p.cd | 0)), rz: Math.max(0, Math.min(99, +p.rz | 0)),
     });
   }
   const champs = champsList();
@@ -481,8 +485,8 @@ function compareBlock(p, s) {
     <button data-act="mask-both" data-s="${esc(s)}" data-n="${esc(p.nome)}"><b>${fmt(c.both)}</b><span>vocês dois</span></button>
   </div><p class="gnote">Toque num número para ver esses itens no mapa.</p>`;
 }
-const RANK_BY = [['total', 'Total'], ['semana', 'Semana'], ['sequencia', 'Sequência'], ['garagem', 'Garagem'], ['carro', 'Carros'], ['lendaria', 'Armas'], ['relogio', 'Relógios'], ['colec', 'Colecionáveis'], ['easter', 'Segredos'], ['missao', 'Missões'], ['animal', 'Animais']];
-const metric = (p, st) => (rankBy === 'total' ? st.total : rankBy === 'semana' ? p.w || 0 : rankBy === 'garagem' ? (p.gar ? p.gar[1] : 0) : rankBy === 'sequencia' ? (p.stk ? p.stk[0] : 0) : st.g[rankBy] || 0);
+const RANK_BY = [['total', 'Total'], ['semana', 'Semana'], ['sequencia', 'Sequência'], ['cacadas', 'Caçadas'], ['garagem', 'Garagem'], ['carro', 'Carros'], ['lendaria', 'Armas'], ['relogio', 'Relógios'], ['colec', 'Colecionáveis'], ['easter', 'Segredos'], ['missao', 'Missões'], ['animal', 'Animais']];
+const metric = (p, st) => (rankBy === 'total' ? st.total : rankBy === 'semana' ? p.w || 0 : rankBy === 'garagem' ? (p.gar ? p.gar[1] : 0) : rankBy === 'sequencia' ? (p.stk ? p.stk[0] : 0) : rankBy === 'cacadas' ? p.cd || 0 : st.g[rankBy] || 0);
 const valTxt = (v) => (rankBy === 'garagem' ? `<span class="money">${fmtMoney(v)}</span>` : `${fmt(v)}<small>${metricLabel(v)}</small>`);
 const gapTxt = (v) => (rankBy === 'garagem' ? fmtMoney(v) : fmt(v));
 function tabSocial() {
@@ -507,6 +511,7 @@ function tabSocial() {
   const myStats = statsOf(meP);
   h += rankingBlock(ps);
   if (ps.length >= 2) h += galStrip(ps);
+  h += dailyCard() + asksCard();
   const alone = !othersInRoom();
   if (alone) h += liveCard();
   h += `<div class="gcard"><div class="phead">${ava(myName(), me.cor, true, me.emoji)}<div style="flex:1"><h3 style="margin:0">${esc(myName())}</h3><p style="margin:2px 0 0">${esc(titleOf(myStats.total))} · ${fmt(myBadges.size)} medalha${myBadges.size === 1 ? '' : 's'}</p></div>
@@ -519,7 +524,7 @@ function tabSocial() {
     <div class="rform"><input id="gPaste" placeholder="Cole o link ou digite o código" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="act" data-act="paste">Abrir</button></div></div>`;
   return h;
 }
-const metricLabel = (v) => (rankBy === 'semana' ? 'na semana' : rankBy === 'garagem' ? '' : rankBy === 'sequencia' ? (v === 1 ? 'dia' : 'dias') : v === 1 ? 'item' : 'itens');
+const metricLabel = (v) => (rankBy === 'semana' ? 'na semana' : rankBy === 'garagem' ? '' : rankBy === 'sequencia' ? (v === 1 ? 'dia' : 'dias') : rankBy === 'cacadas' ? (v === 1 ? 'caçada' : 'caçadas') : v === 1 ? 'item' : 'itens');
 function ranked(ps, by) {
   const keep = rankBy;
   if (by) rankBy = by;
@@ -611,6 +616,9 @@ function feedRow(e) {
   else if (e.y === 'q') txt = 'começou um <b>quiz</b> 🧠';
   else if (e.y === 'qd') txt = `acertou <b>${Math.max(0, Math.min(QUIZ_N, +e.n | 0))} de ${Math.max(1, Math.min(QUIZ_N, +e.of | 0))}</b> no quiz`;
   else if (e.y === 'm') txt = 'cumpriu as 3 <b>missões da semana</b> 🏅';
+  else if (e.y === 'cd') txt = 'completou a <b>caçada do dia</b> 🌅';
+  else if (e.y === 'pd') { const l = pinLink(e.i); if (!l) return ''; txt = `pediu dica de ${l} 🆘`; }
+  else if (e.y === 'rz') txt = `zerou a região <b>${esc(clampStr(e.r, 40))}</b> 🏅`;
   else if (e.y === 's') txt = `está há <b>${Math.max(2, Math.min(9999, +e.n | 0))} dias seguidos</b> achando coisa 🔥`;
   else return '';
   const R = liveData('reac'), rx = R && R[e.key] && typeof R[e.key] === 'object' ? R[e.key] : {};
@@ -647,7 +655,7 @@ function liveCard() {
 }
 
 // ---------------------------------------------------------------- aba Caçadas e rota
-function huntById(id) { return hunts.find((x) => x.id === id) || null; }
+function huntById(id) { return pseudoHunt(id) || hunts.find((x) => x.id === id) || null; }
 function huntFound(hu) { let n = 0; for (const id of hu.ids) if (A.found.has(id)) n++; return n; }
 function visibleIds(max) {
   const out = [];
@@ -666,6 +674,7 @@ function tabCacadas() {
     h += `<div class="gcard hl"><h3>${esc(pending.de || 'Um amigo')} mandou uma caçada</h3><p><b>${esc(pending.n)}</b>: ${fmt(ids.length)} itens${pending.warn ? ' (de outra versão do mapa)' : ''}.</p>
       <div class="acts"><button class="act primary" data-act="hunt-accept">${icon('route')}Salvar e ver a rota</button><button class="act" data-act="pending-clear">Ignorar</button></div>${appNote()}</div>`;
   }
+  h += dailyCard() + wishCard() + tempoCard();
   const nVis = A.VIS ? visibleIds(301).length : 0;
   const suggestion = filterName();
   h += `<div class="gcard"><h3>Nova caçada</h3><p>Uma lista de itens para pegar, com a rota mais curta no mapa. Dá para mandar para a galera.</p>
@@ -938,7 +947,7 @@ document.addEventListener('leonida:found', (e) => {
 // três servidores públicos ao mesmo tempo; o da Eclipse usa a porta 443, que passa até em rede que bloqueia portas
 const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt'];
 const brokerName = (u) => (/emqx/.test(u) ? 'EMQX' : /hivemq/.test(u) ? 'HiveMQ' : /eclipse/.test(u) ? 'Eclipse' : 'local');
-const COLLS = new Set(['jogadores', 'pinos', 'recados', 'feed', 'reac', 'corrida', 'cfim', 'divisao', 'camp', 'geo', 'geoplay', 'quiz', 'quizplay']);
+const COLLS = new Set(['jogadores', 'pinos', 'recados', 'feed', 'reac', 'corrida', 'cfim', 'divisao', 'camp', 'geo', 'geoplay', 'quiz', 'quizplay', 'dvoto', 'pedidos']);
 const okCode = (s) => (typeof s === 'string' && /^[a-z0-9]{8,40}$/.test(s) ? s : null);
 const fmtCode = (c) => String(c).toUpperCase().replace(/(.{4})(?=.)/g, '$1-');
 function readCode(text) {
@@ -1185,7 +1194,7 @@ function liveSend(path, val, method) {
 }
 const myRecord = (away) => {
   const g = myGarage(), sk = myStreak(), ms = misState();
-  return { nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: away ? 0 : Date.now() };
+  return { nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, cd: dailyDays.length, rz: regDone(), s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: away ? 0 : Date.now() };
 };
 function publishMe(away) {
   if (!sala || !live.key) return;
@@ -1277,12 +1286,22 @@ function recadosOf(id) {
 }
 const recadoHtml = (id) => {
   const list = recadosOf(id);
-  if (!list.length) return '<p class="gnote">Nenhum recado ainda. Escreva o primeiro.</p>';
-  return list.map((m) => `<div class="rmsg">${ava(m.nome, m.cor, m.de === me.id)}<div class="tx"><b>${esc(clampStr(m.nome, 24))}</b> ${esc(clampStr(m.txt, 200))}<small>${ago(+m.t || 0)}</small></div></div>`).join('');
+  if (!list.length) return '<p class="gnote">Nenhuma dica ainda. Escreva a primeira.</p>';
+  // a dica com mais "ajudou" sobe para o topo
+  let best = null, bv = 0;
+  for (const m of list) { const v = votesOf(m.k).length; if (v > bv) { bv = v; best = m; } }
+  const row = (m) => {
+    const v = votesOf(m.k);
+    return `<div class="rmsg${m === best ? ' best' : ''}">${ava(m.nome, m.cor, m.de === me.id)}<div class="tx">${m === best ? '<em>Melhor dica</em>' : ''}<b>${esc(clampStr(m.nome, 24))}</b> ${esc(clampStr(m.txt, 200))}<small>${ago(+m.t || 0)}</small></div>
+      <button class="tipup${v.includes(me.id) ? ' on' : ''}" data-tip="${esc(m.k)}" aria-label="Ajudou">👍${v.length ? ' ' + v.length : ''}</button></div>`;
+  };
+  return (best ? [best, ...list.filter((m) => m !== best)] : list).map(row).join('');
 };
 function updateRecados() {
   const el = $('recList');
   if (el && A.sel >= 0) el.innerHTML = recadoHtml(A.REC[A.sel][9]);
+  const ar = $('askRow');
+  if (ar && A.sel >= 0) ar.innerHTML = askHtml(A.REC[A.sel][9]);
 }
 function whoFound(id) {
   const names = [];
@@ -1299,6 +1318,12 @@ A.onPinSheet = (i, pinBody) => {
     b.className = 'act'; b.innerHTML = icon('route') + (inHunt ? 'Tirar da caçada' : 'Pôr na caçada');
     b.onclick = () => toggleInHunt(i);
     acts.appendChild(b);
+    if (trackable(i)) {
+      const inW = wish.includes(id), wb = document.createElement('button');
+      wb.className = 'act' + (inW ? ' wished' : ''); wb.innerHTML = icon('heart') + (inW ? 'No Quero pegar' : 'Quero pegar');
+      wb.onclick = () => toggleWish(i);
+      acts.appendChild(wb);
+    }
     if (activeHunt && route && route.stops.includes(i)) {
       const n = document.createElement('button');
       n.className = 'act'; n.innerHTML = icon('navigation') + 'Próxima da rota';
@@ -1312,14 +1337,18 @@ A.onPinSheet = (i, pinBody) => {
     if (who.length) extra += `<div class="galfound">Na galera, ${who.slice(0, 4).map((n) => '<b>' + esc(n) + '</b>').join(', ')}${who.length > 4 ? ` e mais ${who.length - 4}` : ''} já ${who.length === 1 ? 'achou' : 'acharam'}.</div>`;
   }
   if (sala && !inFrame) {
-    extra += `<div class="recados"><h3>Recados da galera</h3><div id="recList">${recadoHtml(id)}</div>
-      <form class="rform" id="recForm"><input id="recTxt" maxlength="200" placeholder="Escreva para a galera…" autocomplete="off" enterkeyhint="send"><button class="act primary" type="submit">${icon('send')}</button></form></div>`;
+    extra += `<div class="recados"><h3>Dicas da galera</h3><div id="askRow">${askHtml(id)}</div><div id="recList">${recadoHtml(id)}</div>
+      <form class="rform" id="recForm"><input id="recTxt" maxlength="200" placeholder="Escreva uma dica ou recado…" autocomplete="off" enterkeyhint="send"><button class="act primary" type="submit">${icon('send')}</button></form></div>`;
   }
   if (extra) {
     const wrap = document.createElement('div');
     wrap.innerHTML = extra;
     const src = pinBody.querySelector('.src');
     pinBody.insertBefore(wrap, src || null);
+    wrap.addEventListener('click', (e) => {
+      const tb = e.target.closest('[data-tip]');
+      if (tb) voteTip(tb.dataset.tip); else if (e.target.closest('[data-ask]')) toggleAsk(id);
+    });
     const form = $('recForm');
     if (form) form.onsubmit = (e) => {
       e.preventDefault();
@@ -1345,7 +1374,7 @@ function tabPerfil() {
     <div class="fld"><label for="gFrase">Frase do perfil</label><input id="gFrase" maxlength="60" value="${esc(me.frase)}" placeholder="Ex.: caçando todos os blindados"></div>
     <div class="fld"><label for="gGalera">Nome da galera</label><input id="gGalera" maxlength="30" value="${esc(me.galera)}" placeholder="Ex.: Os de Vice"></div>
     <p class="gnote">Nick, avatar, cor e frase aparecem no ranking, no seu perfil, nos pinos e nos recados.</p></div>
-    ${garageCard()}${statsCard()}${backupCard()}
+    ${themeCard()}${garageCard()}${statsCard()}${backupCard()}
     <p class="gnote">Tudo fica salvo só neste aparelho. Só vai para os amigos o que você mandar por link ou pelo ao vivo.</p>`;
 }
 function applyGalera() {
@@ -1454,6 +1483,22 @@ body.addEventListener('click', async (e) => {
     case 'quiz-share': { const z = quizCur(); if (!z) break; const m = quizState(z); await shareText(`🧠 Quiz da galera (mapa de GTA 6): ${sum(m.ok)} de ${z.q.length} certas, ${fmt(sum(m.pts))} pontos\n${m.ok.map((o) => (o ? '✅' : '❌')).join('')}\n${baseUrl()}`); break; }
     // territórios, cartões, estatísticas, troca de celular, rota completa
     case 'terr-show': terrShow(); break;
+    case 'daily-show': { const hu = pseudoHunt('daily'); closeGalera(); showHunt(hu, true); break; }
+    case 'daily-more': { if (dailyState().done) { daily.r = (daily.r | 0) + 1; store.set('leonida:daily', daily); } render(); break; }
+    case 'wish-show': { closeGalera(); showHunt(pseudoHunt('wish'), true); A.toast(route.stops.length ? `Rota do Quero pegar: ${fmtDist(route.m)}, ${fmt(route.stops.length)} paradas, uns ${fmtMin(estMin(route.m, route.stops.length))}` : 'Tudo da lista já foi pego!'); break; }
+    case 'wish-clean': { const n0 = wish.length; wish = wish.filter((id) => !A.found.has(id)); saveWish(); if (activeHunt === 'wish') showHunt(pseudoHunt('wish'), false); A.toast(`${fmt(n0 - wish.length)} tirados da lista`); render(); break; }
+    case 'tempo-go': {
+      const T = +b.dataset.m || 20, r = buildTempo(T);
+      if (!r.stops.length) { A.toast(!r.any ? 'Nada faltando com os filtros de agora. Ligue mais categorias em Camadas.' : `Nada cabe em ${T} min saindo daí: o item mais perto fica a ${fmtDist(r.near)}`); break; }
+      tempoHunt = { id: 'tempo', nome: T + ' minutos', T, ids: r.stops.map((i) => A.REC[i][9]) };
+      closeGalera(); showHunt(tempoHunt, true);
+      A.toast(`Circuito de ${T} min: ${fmt(route.stops.length)} ${route.stops.length === 1 ? 'parada' : 'paradas'}, ${fmtDist(route.m)}, uns ${fmtMin(estMin(route.m, route.stops.length))}`);
+      break;
+    }
+    case 'album-more': albumN += 60; render(); break;
+    case 'reg-show': regShow(); break;
+    case 'reg-all': regAll = !regAll; render(); break;
+    case 'theme': setTheme(b.dataset.k || ''); break;
     case 'card-me': shareCard('me'); break;
     case 'card-podio': shareCard('podio'); break;
     case 'backup-save': await saveBackup(); break;
@@ -1991,6 +2036,7 @@ function tabMetas() {
   }
   h += '</div>';
   h += terrCard(ps);
+  h += regionsCard();
   // meta da galera
   const u = unionFound(ps), c = countsOf(u);
   const pct = TRACK_TOTAL ? (100 * c.total) / TRACK_TOTAL : 0;
@@ -3153,6 +3199,7 @@ function backupData() {
     found: store.get('gta6map:found', []), foundAt: store.get('leonida:foundAt', {}), garage: store.get('leonida:garage', []), prefs: store.get('gta6map:prefs', {}),
     me, sala, friends, hunts, huntCur, mypins: myPins, fpins: fPins, records, badges: [...myBadges], log: actlog,
     raceWins, missWeeks, quizPerfect, here, geoBest: store.get('leonida:geoBest', 0),
+    wish, dailyDays, theme: store.get('leonida:theme', ''),
   };
 }
 async function saveBackup() {
@@ -3216,6 +3263,9 @@ async function applyBackup(b) {
   if (+b.geoBest > 0) { const gb = store.get('leonida:geoBest', 0); if (!gb || b.geoBest < gb) store.set('leonida:geoBest', Math.round(+b.geoBest)); }
   if (b.log && typeof b.log === 'object') { for (const k of ['race', 'geo', 'quiz', 'garage']) if (Array.isArray(b.log[k])) actlog[k] = (actlog[k] || []).concat(b.log[k]).slice(-60); store.set('leonida:log', actlog); }
   if (b.here && isFinite(+b.here.x) && isFinite(+b.here.y)) store.set('leonida:here', { x: Math.round(+b.here.x), y: Math.round(+b.here.y) });
+  if (Array.isArray(b.wish)) store.set('leonida:wish', [...new Set(wish.concat(b.wish.filter(okS)))].slice(0, 300));
+  if (Array.isArray(b.dailyDays)) store.set('leonida:dailyDays', [...new Set(dailyDays.concat(b.dailyDays.filter((d) => Number.isInteger(d) && d > 0 && d <= dailyDay())))].sort((x, y) => x - y).slice(-400));
+  if (typeof b.theme === 'string' && THEMES.some((T) => T.k === b.theme)) store.set('leonida:theme', b.theme);
   flushCache();
   A.toast('Backup restaurado! Abrindo de novo…');
   setTimeout(() => location.reload(), 900);
@@ -3240,6 +3290,364 @@ body.addEventListener('change', (e) => {
   if (e.target.id === 'gRouteCat') routeCat = e.target.value;
 });
 
+// ================================================================ caçada do dia (os mesmos 3 itens do widget da Tela de Início)
+// A mesma conta do widget: o dia (pela data do aparelho) e a rodada extra escolhem 1 carro, 1 arma ou relógio
+// e 1 bicho, tesouro, segredo ou casa, nas mesmas listas e na mesma ordem.
+const DAILY_POOL = {"c": ["standout-vehicle-044", "standout-vehicle-051", "standout-vehicle-296", "standout-vehicle-040", "standout-vehicle-049", "standout-vehicle-068", "standout-vehicle-041", "vehicle-spawn-092", "standout-vehicle-027", "standout-vehicle-022", "standout-vehicle-102"], "a": ["unique-weapon-015", "unique-weapon-029", "weapon-spawn-060", "unique-weapon-096", "unique-weapon-012", "weapon-spawn-037", "weapon-spawn-020", "unique-weapon-017", "unique-weapon-053", "unique-weapon-030"], "r": ["luxury-watch-012", "luxury-watch-014", "luxury-watch-013", "luxury-watch-006", "luxury-watch-010", "luxury-watch-009", "luxury-watch-042", "luxury-watch-017", "luxury-watch-021", "luxury-watch-034", "luxury-watch-033"], "b": ["hunting-031", "hunting-009", "hunting-013", "hunting-058", "hunting-018", "hunting-042"], "t": ["treasure-018", "treasure-017", "treasure-016", "treasure-044", "treasure-030", "treasure-037", "treasure-045"], "s": ["easter-egg-031", "easter-egg-032", "easter-egg-033", "easter-egg-034", "easter-egg-072", "easter-egg-074", "easter-egg-075", "easter-egg-076", "easter-egg-092", "easter-egg-101", "easter-egg-104", "easter-egg-129", "easter-egg-122", "easter-egg-065"], "h": ["casa-unique-weapon-069", "casa-luxury-watch-009", "casa-card-delights-008", "casa-hidden-package-073", "casa-luxury-watch-007", "casa-safe-056", "casa-weapon-spawn-262"]};
+const dHash = (n) => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+const dailyDay = (t = Date.now()) => { const d = new Date(t); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5; };
+function dailyPick(day, r) {
+  const two = (day + r) % 2 ? 'a' : 'r', three = ['b', 't', 's', 'h'][(day + r) % 4];
+  return [['c', 1], [two, 2], [three, 3]].map(([k, slot]) => { const list = DAILY_POOL[k]; return A.IDX.get(list[Math.floor(dHash(day * 16 + r * 4 + slot) * list.length)]); }).filter((i) => i != null);
+}
+let daily = store.get('leonida:daily', null);
+let dailyDays = (store.get('leonida:dailyDays', []) || []).filter((d) => Number.isInteger(d)).slice(-400);
+function dailyState() {
+  const day = dailyDay();
+  if (!daily || daily.day !== day) { daily = { day, r: 0 }; store.set('leonida:daily', daily); }
+  const items = dailyPick(day, daily.r | 0);
+  let got = 0;
+  for (const i of items) if (A.PF[i] & 128) got++;
+  return { day, r: daily.r | 0, items, got, done: items.length > 0 && got === items.length };
+}
+function dailyRun() {
+  const set = new Set(dailyDays), today = dailyDay();
+  let d = set.has(today) ? today : today - 1, n = 0;
+  while (set.has(d)) { n++; d--; }
+  return n;
+}
+function checkDaily(announce) {
+  if (!A.ready) return;
+  const s = dailyState();
+  if (!s.done || dailyDays.includes(s.day)) return;
+  dailyDays.push(s.day); dailyDays = dailyDays.slice(-400);
+  store.set('leonida:dailyDays', dailyDays);
+  if (announce) {
+    const run = dailyRun();
+    A.toast(run >= 2 ? `🎯 Caçada do dia completa! ${run} dias seguidos` : '🎯 Caçada do dia completa!');
+    A.confetti(innerWidth / 2, 90, { n: 60, power: 8, angle: Math.PI / 2, spread: Math.PI * 1.4, colors: ['#ffd23f', '#ff8c42', '#ff2a6d'] });
+    pushFeed({ y: 'cd', n: dailyDays.length });
+  }
+  checkBadges(announce);
+  publishMeSoon();
+}
+function dailyCard() {
+  const s = dailyState(), run = dailyRun(), left = s.items.length - s.got, on = activeHunt === 'daily';
+  if (!s.items.length) return '';
+  let h = `<div class="gcard daily${s.done ? ' done' : ''}"><h3>${icon('sunset')}${s.r ? 'Caçada extra' : 'Caçada do dia'}</h3>
+    <p>${s.done ? '<b>Feito!</b> Os 3 de hoje estão pegos. Amanhã tem mais 3.' : `Os mesmos 3 itens do widget. ${left === 1 ? 'Falta <b>1</b>' : `Faltam <b>${left}</b>`}: completar conta no ranking de Caçadas.`}</p>`;
+  h += s.items.map((i) => pinRow(i, `<span class="dck${A.PF[i] & 128 ? ' on' : ''}">${A.PF[i] & 128 ? icon('circle-check') : ''}</span>`)).join('');
+  h += `<div class="acts">${s.done ? `<button class="act primary" data-act="daily-more">${icon('plus')}Mais 3</button>`
+    : on ? `<button class="act primary" data-act="hunt-next">${icon('navigation')}Próxima parada</button><button class="act" data-act="hunt-stop">${icon('x')}Parar de mostrar</button>`
+      : `<button class="act primary" data-act="daily-show">${icon('route')}Ver os 3 no mapa</button>`}</div>
+    <p class="gnote">${run ? `🔥 ${fmt(run)} ${run === 1 ? 'dia seguido' : 'dias seguidos'} de caçada · ` : ''}${fmt(dailyDays.length)} ${dailyDays.length === 1 ? 'caçada completa' : 'caçadas completas'} até agora.</p></div>`;
+  return h;
+}
+
+// ================================================================ quero pegar (favoritos) e circuitos montados na hora
+let wish = (store.get('leonida:wish', []) || []).filter((x) => typeof x === 'string' && x.length <= 80).slice(0, 300);
+const saveWish = () => store.set('leonida:wish', wish);
+let tempoHunt = null;
+// "caçadas" que não ficam na lista: favoritos, o circuito por tempo e a caçada do dia usam a mesma rota e o mesmo desenho
+function pseudoHunt(id) {
+  if (id === 'wish') return { id: 'wish', nome: 'Quero pegar', ids: wish };
+  if (id === 'tempo') return tempoHunt;
+  if (id === 'daily') return { id: 'daily', nome: 'do dia', ids: dailyState().items.map((i) => A.REC[i][9]) };
+  return null;
+}
+function toggleWish(i) {
+  const id = A.REC[i][9], k = wish.indexOf(id);
+  if (k >= 0) { wish.splice(k, 1); A.toast('Tirado do Quero pegar'); }
+  else if (wish.length >= 300) { A.toast('O Quero pegar está cheio (300). Tire os que você já pegou.'); return; }
+  else { wish.push(id); A.toast(`No Quero pegar (${wish.length} ${wish.length === 1 ? 'item' : 'itens'})`); }
+  saveWish();
+  if (activeHunt === 'wish') showHunt(pseudoHunt('wish'), false);
+  A.refreshPin();
+}
+function wishCard() {
+  const idx = wish.map((id) => A.IDX.get(id)).filter((i) => i != null);
+  const miss = idx.filter((i) => !(A.PF[i] & 128)), got = idx.length - miss.length, on = activeHunt === 'wish';
+  let h = `<div class="gcard${on ? ' hl' : ''}"><h3>${icon('heart')}Quero pegar</h3>`;
+  if (!idx.length) return h + '<p>Sua lista de desejos. Abra um pino e toque em <b>Quero pegar</b>: depois eu monto a rota só com eles.</p></div>';
+  h += `<p>${miss.length ? `<b>${fmt(miss.length)}</b> ${miss.length === 1 ? 'item esperando' : 'itens esperando'}` : 'Tudo da lista já foi pego!'}${got ? ` · ${fmt(got)} já ${got === 1 ? 'pego' : 'pegos'}` : ''}.</p>`;
+  if (on && route) h += `<p>Rota: <b>${fmtDist(route.m)}</b>, ${fmt(route.stops.length)} parada${route.stops.length === 1 ? '' : 's'}, uns <b>${fmtMin(estMin(route.m, route.stops.length))}</b> de carro.</p>`;
+  h += miss.slice(0, 5).map((i) => pinRow(i)).join('');
+  if (miss.length > 5) h += `<p class="gnote">E mais ${fmt(miss.length - 5)} na rota.</p>`;
+  h += `<div class="acts">${on ? `<button class="act primary" data-act="hunt-next">${icon('navigation')}Próxima parada</button><button class="act" data-act="hunt-stop">${icon('x')}Parar de mostrar</button>`
+    : `<button class="act primary" data-act="wish-show"${miss.length ? '' : ' disabled'}>${icon('route')}Montar a rota</button>`}
+    ${got ? `<button class="act" data-act="wish-clean">${icon('check')}Tirar os já pegos</button>` : ''}</div></div>`;
+  return h;
+}
+// tenho X minutos: sai de onde você está e vai sempre para o item que falta mais perto, enquanto couber no tempo
+const TEMPO_OPTS = [10, 20, 30, 45];
+function buildTempo(T) {
+  if (A.mask) A.clearMask();
+  const sx0 = here ? here.x : A.view.cx, sy0 = here ? here.y : A.view.cy;
+  const cand = [];
+  for (let i = 0; i < A.N; i++) if (A.VIS[i] && trackable(i) && !(A.PF[i] & 128)) cand.push(i);
+  const used = new Uint8Array(cand.length), stops = [];
+  let cx = sx0, cy = sy0, m = 0, near = Infinity;
+  while (stops.length < 60) {
+    let bk = -1, bd = Infinity;
+    for (let k = 0; k < cand.length; k++) { if (used[k]) continue; const d = dist(cx, cy, A.PX[cand[k]], A.PY[cand[k]]); if (d < bd) { bd = d; bk = k; } }
+    if (bk < 0) break;
+    if (!stops.length) near = bd;
+    if (((m + bd) * 1.35) / 16.7 / 60 + (stops.length + 1) * 0.75 > T) break;
+    used[bk] = 1; stops.push(cand[bk]); m += bd; cx = A.PX[cand[bk]]; cy = A.PY[cand[bk]];
+  }
+  return { stops, near, any: cand.length > 0 };
+}
+function tempoCard() {
+  const on = activeHunt === 'tempo' && tempoHunt;
+  let h = `<div class="gcard${on ? ' hl' : ''}"><h3>${icon('clock')}Tenho pouco tempo</h3>
+    <p>Diga quanto tempo você tem e eu monto o circuito que cabe, ${here ? 'saindo de onde você está' : 'saindo do meio do mapa na tela'}, só com o que falta e está ligado no mapa.</p>`;
+  if (on && route) h += `<p>Circuito de <b>${tempoHunt.T} min</b>: ${fmt(route.stops.length)} parada${route.stops.length === 1 ? '' : 's'}, <b>${fmtDist(route.m)}</b>, uns <b>${fmtMin(estMin(route.m, route.stops.length))}</b> de carro.</p>`;
+  h += `<div class="acts tempo">${TEMPO_OPTS.map((t) => `<button class="act${on && tempoHunt.T === t ? ' primary' : ''}" data-act="tempo-go" data-m="${t}">${t} min</button>`).join('')}</div>`;
+  if (on) h += `<div class="acts"><button class="act primary" data-act="hunt-next">${icon('navigation')}Próxima parada</button><button class="act" data-act="hunt-stop">${icon('x')}Parar de mostrar</button></div>`;
+  else if (!here) h += `<div class="acts"><button class="act" data-act="here-set">${icon('locate-fixed')}Marcar onde estou</button></div>`;
+  return h + '<p class="gnote">O tempo é uma estimativa de carro, com um minutinho por parada.</p></div>';
+}
+
+// ================================================================ álbum de figurinhas
+let albumCat = store.get('leonida:albumCat', 'relogio'), albumN = 60;
+function tabAlbum() {
+  const tot = {}, got = {};
+  for (let i = 0; i < A.N; i++) { const c = catOf(i); if (c.t !== 1) continue; tot[c.k] = (tot[c.k] || 0) + 1; if (A.PF[i] & 128) got[c.k] = (got[c.k] || 0) + 1; }
+  const cats = A.CATS.filter((c) => c.t === 1 && tot[c.k]);
+  if (!cats.length) return '';
+  const c = cats.find((x) => x.k === albumCat) || cats[0];
+  albumCat = c.k;
+  const all = [];
+  for (let i = 0; i < A.N; i++) if (catOf(i).k === c.k) all.push(i);
+  all.sort((a, b) => A.nameOf(a).localeCompare(A.nameOf(b), 'pt-BR') || a - b);
+  const num = new Map(all.map((i, k) => [i, k + 1]));
+  // as que você tem vêm primeiro; o número é o lugar dela no álbum
+  const items = all.filter((i) => A.PF[i] & 128).concat(all.filter((i) => !(A.PF[i] & 128)));
+  const n = got[c.k] || 0, t = tot[c.k], pc = (100 * n) / t, full = cats.filter((x) => (got[x.k] || 0) >= tot[x.k]).length;
+  const fig = (i) => {
+    const on = A.PF[i] & 128, sh = on ? A.shotUrl(i) : '';
+    return `<button class="fig${on ? ' on' : ''}" data-act="pin" data-i="${i}" style="--c:${c.c}"><span class="fpic${sh ? ' shotbox' : ''}">${on ? `<span class="fic">${icon(c.i)}</span>` : `<b>${num.get(i)}</b>`}${sh ? `<img class="shot" src="${esc(sh)}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer">` : ''}</span><span class="fnm">${esc(A.nameOf(i))}</span></button>`;
+  };
+  let h = `<div class="gcard album${n >= t ? ' done' : ''}"><h3>${icon('book-open')}Álbum de figurinhas</h3>
+    <p>Cada item que você pega vira figurinha, com a foto do jogo. O que falta fica com o espaço vazio e o número dele.${full ? ` <b>${fmt(full)}</b> ${full === 1 ? 'página completa' : 'páginas completas'}!` : ''}</p>
+    <div class="fld"><label for="gAlbumCat">Página</label><select id="gAlbumCat">${cats.map((x) => `<option value="${esc(x.k)}"${x.k === c.k ? ' selected' : ''}>${esc(x.n)} (${fmt(got[x.k] || 0)} de ${fmt(tot[x.k])})</option>`).join('')}</select></div>
+    <div class="mbig"><b>${fmt(n)}</b><span>de ${fmt(t)} figurinhas · ${pctTxt(pc)}${n >= t ? ' · página completa! 🏅' : ''}</span></div>
+    <div class="pt big"><i style="display:block;height:100%;border-radius:12px;width:${Math.min(100, pc).toFixed(2)}%;background:${c.c};box-shadow:0 0 10px ${c.c}"></i></div></div>`;
+  h += `<div class="figs">${items.slice(0, albumN).map(fig).join('')}</div>`;
+  if (items.length > albumN) h += `<div class="acts"><button class="act" data-act="album-more">${icon('plus')}Mostrar mais ${fmt(Math.min(60, items.length - albumN))}</button></div>`;
+  return h + '<p class="gnote">Toque numa figurinha para abrir o item no mapa. Fotos do jogo: Open GTA 6 Map.</p>';
+}
+body.addEventListener('change', (e) => {
+  if (e.target.id === 'gAlbumCat') { albumCat = e.target.value; albumN = 60; store.set('leonida:albumCat', albumCat); render(); }
+});
+
+// ================================================================ dicas da galera: "ajudou" nas dicas e pedidos de dica
+const ASK_TTL = 7 * 864e5;
+const votesOf = (k) => { const v = liveData('dvoto'), o = v && v[k] && typeof v[k] === 'object' ? v[k] : {}; return Object.keys(o).filter((w) => okId(w, 16) && o[w]); };
+function askOf(id) {
+  const a = liveData('pedidos'), o = a && a[id] && typeof a[id] === 'object' ? a[id] : {};
+  return Object.entries(o).map(([who, r]) => Object.assign({}, r && typeof r === 'object' ? r : {}, { who })).filter((r) => okId(r.who, 16) && +r.t > Date.now() - ASK_TTL && +r.t < Date.now() + 6e5);
+}
+function voteTip(k) {
+  if (!sala || !okPart(k)) return;
+  const mine = votesOf(k).includes(me.id);
+  setPath(['dvoto', k, me.id], mine ? null : 1);
+  updateRecados();
+  liveSend('/dvoto/' + k + '/' + me.id, mine ? null : 1);
+}
+function askHtml(id) {
+  const asks = askOf(id), mine = asks.some((a) => a.who === me.id), others = asks.filter((a) => a.who !== me.id);
+  const who = others.length ? `<p class="asknote">🆘 ${others.slice(0, 3).map((a) => '<b>' + esc(clampStr(a.nome, 24) || 'Amigo') + '</b>').join(', ')} ${others.length === 1 ? 'pediu' : 'pediram'} dica deste item. Se você sabe, escreva aqui embaixo.</p>` : '';
+  return who + `<button class="mini askbtn${mine ? ' on' : ''}" data-ask="1">${mine ? 'Cancelar meu pedido de dica' : '🆘 Pedir dica pra galera'}</button>`;
+}
+function toggleAsk(id) {
+  if (!sala || !okPart(id)) return;
+  const mine = askOf(id).some((a) => a.who === me.id);
+  if (mine) { setPath(['pedidos', id, me.id], null); liveSend('/pedidos/' + id + '/' + me.id, null); A.toast('Pedido de dica cancelado'); }
+  else {
+    const rec = { nome: myName(), cor: me.cor, e: me.emoji || '', t: Date.now() };
+    setPath(['pedidos', id, me.id], rec); liveSend('/pedidos/' + id + '/' + me.id, rec);
+    pushFeed({ y: 'pd', i: id });
+    A.toast('Pedido enviado: a galera vê no Social e neste pino');
+  }
+  updateRecados();
+}
+// achou o item: o seu pedido de dica dele sai da sala
+function closeAsks(ids) {
+  const a = liveData('pedidos');
+  if (!sala || !a) return;
+  for (const id of ids || []) if (a[id] && a[id][me.id]) { setPath(['pedidos', id, me.id], null); liveSend('/pedidos/' + id + '/' + me.id, null); }
+}
+function allAsks() {
+  const a = liveData('pedidos');
+  if (!a) return [];
+  const out = [];
+  for (const id in a) {
+    const i = A.IDX.get(id);
+    if (i == null) continue;
+    const asks = askOf(id).sort((x, y) => x.t - y.t);
+    if (!asks.length) continue;
+    out.push({ id, i, asks, ans: recadosOf(id).filter((m) => +m.t > +asks[0].t).length, t: +asks[asks.length - 1].t });
+  }
+  return out.sort((x, y) => y.t - x.t).slice(0, 8);
+}
+function asksCard() {
+  if (!sala || inFrame) return '';
+  const list = allAsks();
+  if (!list.length) return '';
+  return `<div class="gcard asks"><h3>${icon('life-buoy')}Pedidos de dica</h3><p>Alguém da galera travou nestes itens. Abra o pino e escreva o que você sabe.</p>${list.map((q) => {
+    const a = q.asks[0], mine = a.who === me.id;
+    return `<button class="grow" data-act="pin" data-i="${q.i}">${ava(a.nome, a.cor, mine, a.e)}<span class="tx"><b>${esc(A.nameOf(q.i))}</b><span>${mine ? 'Você pediu' : esc(clampStr(a.nome, 24) || 'Amigo') + ' pediu'}${q.asks.length > 1 ? ` e mais ${q.asks.length - 1}` : ''} · ${esc(catOf(q.i).n)}</span></span><span class="num">${fmt(q.ans)}<small>${q.ans === 1 ? 'dica' : 'dicas'}</small></span></button>`;
+  }).join('')}</div>`;
+}
+let askSeenT = +store.get('leonida:askSeenT', 0) || 0;
+const tipSeen = store.get('leonida:tipSeen', {}) || {};
+function liveEventsDicas() {
+  const a = liveData('pedidos');
+  if (!a || !A.ready) return;
+  let newest = askSeenT, told = 0;
+  for (const id in a) for (const q of askOf(id)) {
+    const t = +q.t || 0, i = A.IDX.get(id);
+    if (i == null) continue;
+    if (q.who === me.id) {
+      const m = recadosOf(id).filter((x) => x.de !== me.id && +x.t > t).pop();
+      if (m && (+tipSeen[id] || 0) < +m.t) {
+        tipSeen[id] = +m.t; store.set('leonida:tipSeen', tipSeen);
+        if (Date.now() - m.t < 864e5) A.toast(`💡 ${clampStr(m.nome, 24) || 'Alguém'} respondeu seu pedido: ${A.nameOf(i)}`);
+      }
+    } else if (t > askSeenT) {
+      newest = Math.max(newest, t);
+      if (!told && Date.now() - t < 30 * 60000) { A.toast(`🆘 ${clampStr(q.nome, 24) || 'Alguém'} pediu dica: ${A.nameOf(i)}`); told++; }
+    }
+  }
+  if (newest > askSeenT) { askSeenT = newest; store.set('leonida:askSeenT', askSeenT); }
+}
+
+// ================================================================ zerar região: uma medalha para cada região 100%
+let regAll = false, regCache = { key: '', v: null };
+function regionStats() {
+  if (!REGI) return [];
+  const key = A.found.size + '.' + foundTick;
+  if (regCache.key === key && regCache.v) return regCache.v;
+  const got = new Int32Array(REG.length);
+  for (const id of A.found) { const i = A.IDX.get(id); if (i == null || !trackable(i)) continue; const r = REGI[i]; if (r >= 0) got[r]++; }
+  const v = REG.map((R, k) => ({ R, k, n: got[k], t: R.t, pc: R.t ? (100 * got[k]) / R.t : 0, done: R.t > 0 && got[k] >= R.t })).filter((r) => r.t > 0);
+  regCache = { key, v };
+  return v;
+}
+const regDone = () => regionStats().filter((r) => r.done).length;
+function regionsCard() {
+  const st = regionStats().slice().sort((a, b) => b.pc - a.pc || b.t - a.t), done = st.filter((r) => r.done).length;
+  if (!st.length) return '';
+  const list = regAll ? st : st.slice(0, 6);
+  return `<div class="gcard regs"><h3>${icon('medal')}Zerar região</h3>
+    <p>Pegue tudo de uma região para ganhar a medalha dela. ${done ? `Você já zerou <b>${fmt(done)}</b> de ${fmt(st.length)}.` : `São ${fmt(st.length)} regiões e nenhuma zerada ainda: estas são as que estão mais perto.`}</p>
+    ${list.map((r) => `<div class="regrow${r.done ? ' done' : ''}"><b>${r.done ? '🏅 ' : ''}${esc(r.R.n)}</b><small>${fmt(r.n)} de ${fmt(r.t)} · ${pctTxt(r.pc)}</small><div class="pt"><i style="width:${Math.min(100, r.pc).toFixed(1)}%"></i></div></div>`).join('')}
+    <div class="acts"><button class="act primary" data-act="reg-show">${icon('map')}Ver no mapa</button>${st.length > 6 ? `<button class="act" data-act="reg-all">${regAll ? 'Ver menos' : `Ver as ${fmt(st.length)}`}</button>` : ''}</div></div>`;
+}
+function checkRegions(announce) {
+  if (!REGI || !A.ready) return;
+  const now = regionStats().filter((r) => r.done).map((r) => r.R.n);
+  const prev = store.get('leonida:regDone', null);
+  store.set('leonida:regDone', now);
+  if (!announce || !prev) return;
+  const fresh = now.filter((n) => !prev.includes(n));
+  if (!fresh.length) return;
+  A.toast(`🏅 Região zerada: ${fresh[0]}!`);
+  A.confetti(innerWidth / 2, 90, { n: 90, power: 9, angle: Math.PI / 2, spread: Math.PI * 1.5, colors: ['#ffd23f', '#fff3a8', '#2dffb4'] });
+  for (const n of fresh.slice(0, 3)) pushFeed({ y: 'rz', r: clampStr(n, 40) });
+  checkBadges(true);
+  publishMeSoon();
+}
+// mapa das regiões: cada uma com a sua cor, mais forte quanto mais você já pegou, e dourada quando está zerada
+let regOn = false, regImg = null, regLabels = [];
+const REG_COLS = ['#ff2a6d', '#22e6ff', '#b14cff', '#2dffb4', '#ff8c42', '#4d9dff', '#ff6ec7', '#7dff6b', '#00c2a8', '#ff4f5e', '#8ab4ff', '#e47cff', '#5ad1ff', '#ffa3c4', '#9dff9d', '#c45bff'];
+function buildRegMap() {
+  const st = regionStats(), byK = new Map(st.map((r) => [r.k, r]));
+  const cw = 260, ch = Math.round((cw * (TY1 - TY0)) / (TX1 - TX0));
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+  const g = cv.getContext('2d');
+  const dot = (i, rad) => { g.beginPath(); g.arc(((A.PX[i] - TX0) / (TX1 - TX0)) * cw, ((TY1 - A.PY[i]) / (TY1 - TY0)) * ch, rad, 0, Math.PI * 2); g.fill(); };
+  for (const pass of [0, 1]) for (let i = 0; i < A.N; i++) {
+    const r = byK.get(REGI[i]);
+    if (!r || r.R.n === 'No mar' || (pass === 1) !== r.done) continue;
+    g.fillStyle = r.done ? '#ffd23f' : REG_COLS[r.k % REG_COLS.length];
+    g.globalAlpha = r.done ? 0.9 : 0.28 + 0.5 * Math.sqrt(r.pc / 100);
+    dot(i, r.done ? 3.2 : 2.6);
+  }
+  regImg = cv;
+  regLabels = st.filter((r) => r.R.n !== 'No mar').sort((a, b) => b.done - a.done || b.t - a.t)
+    .map((r) => ({ R: r.R, c: r.done ? '#ffd23f' : REG_COLS[r.k % REG_COLS.length], done: r.done, txt: r.done ? '🏅 100%' : pctTxt(r.pc) }));
+}
+function regShow() {
+  const st = regionStats(), done = st.filter((r) => r.done).length;
+  buildRegMap();
+  closeGalera();
+  A.setMask(new Uint8Array(A.N), 'Regiões', `Regiões: ${fmt(done)} de ${fmt(st.length)} zeradas`);
+  regOn = true; A.noLabels = true;
+  A.fitAll();
+  A.requestDraw();
+}
+document.addEventListener('leonida:mask', (e) => {
+  const lb = e.detail ? e.detail.label : '';
+  if (lb !== 'Regiões' && regOn) { regOn = false; if (lb !== 'Territórios') A.noLabels = false; }
+});
+A.addLayer({
+  under(g) {
+    if (!regOn || !regImg) return;
+    g.save();
+    g.fillStyle = 'rgba(8,2,20,.6)'; g.fillRect(0, 0, A.W, A.H);
+    g.globalAlpha = 0.95; g.imageSmoothingEnabled = true;
+    g.drawImage(regImg, A.sx(TX0), A.sy(TY1), (TX1 - TX0) * A.view.s, (TY1 - TY0) * A.view.s);
+    g.restore();
+  },
+  over(g) {
+    if (!regOn) return;
+    const W = A.W, H = A.H, placed = [];
+    g.textAlign = 'center'; g.lineJoin = 'round';
+    // as maiores (e as zeradas) primeiro; etiqueta que cairia em cima de outra espera você chegar mais perto
+    for (const l of regLabels) {
+      const x = A.sx(l.R.x), y = A.sy(l.R.y);
+      if (x < -80 || x > W + 80 || y < -40 || y > H + 40) continue;
+      g.font = '650 12px Archivo, system-ui, sans-serif';
+      const hw = Math.max(g.measureText(l.R.n).width, 44) / 2 + 5, box = [x - hw, y - 20, x + hw, y + 18];
+      if (placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      placed.push(box);
+      g.font = '15px Righteous, Archivo, sans-serif'; g.textBaseline = 'bottom';
+      g.lineWidth = 4; g.strokeStyle = 'rgba(16,5,30,.92)'; g.strokeText(l.txt, x, y);
+      g.fillStyle = l.c; g.fillText(l.txt, x, y);
+      g.font = '650 12px Archivo, system-ui, sans-serif'; g.textBaseline = 'top';
+      g.strokeText(l.R.n, x, y + 2); g.fillStyle = '#fff'; g.fillText(l.R.n, x, y + 2);
+    }
+  },
+});
+
+// ================================================================ temas do mapa (liberam com medalhas)
+const THEMES = [
+  { k: '', n: 'Neon', need: 0, sw: ['#1a0b3d', '#ff2a6d', '#22e6ff'] },
+  { k: 'por', n: 'Pôr do sol', need: 1, sw: ['#3a1040', '#ff8c42', '#ffd23f'] },
+  { k: 'noir', n: 'Noir', need: 3, sw: ['#101014', '#8d8d96', '#f2f2f5'] },
+  { k: 'esm', n: 'Esmeralda', need: 5, sw: ['#062a22', '#19c37d', '#b8ffd9'] },
+  { k: 'dia', n: 'Dia claro', need: 8, sw: ['#e9eefb', '#9db4e8', '#44517a'] },
+];
+function themeCard() {
+  const n = myBadges.size, cur = A.theme || '';
+  return `<div class="gcard themes"><h3>${icon('palette')}Tema do mapa</h3><p>Outros visuais para o mapa, que liberam com as suas medalhas. Você tem <b>${fmt(n)}</b>.</p>
+    <div class="thms">${THEMES.map((T) => {
+      const lock = n < T.need;
+      return `<button class="thm${cur === T.k ? ' on' : ''}${lock ? ' lock' : ''}" data-act="theme" data-k="${T.k}" aria-pressed="${cur === T.k}"><i style="background:linear-gradient(135deg,${T.sw[0]} 0 45%,${T.sw[1]} 45% 75%,${T.sw[2]} 75%)"></i><b>${esc(T.n)}</b><small>${lock ? icon('lock') + `${T.need} ${T.need === 1 ? 'medalha' : 'medalhas'}` : cur === T.k ? 'Em uso' : 'Usar'}</small></button>`;
+    }).join('')}</div></div>`;
+}
+function setTheme(k) {
+  const T = THEMES.find((x) => x.k === k);
+  if (!T) return;
+  if (myBadges.size < T.need) { const f = T.need - myBadges.size; A.toast(`${f === 1 ? 'Falta 1 medalha' : `Faltam ${f} medalhas`} para liberar o tema ${T.n}`); return; }
+  A.theme = k; store.set('leonida:theme', k);
+  A.requestDraw();
+  A.toast(k ? `Tema ${T.n} no mapa` : 'Mapa de volta ao neon');
+  render();
+}
+
 // ================================================================ ligações: eventos, avisos e desenho no mapa
 let garPrev = null;
 document.addEventListener('leonida:garage', () => {
@@ -3261,6 +3669,10 @@ document.addEventListener('leonida:found', (e) => {
   }
   checkMissions(true);
   checkTerr();
+  checkDaily(true);
+  checkRegions(true);
+  if (d.on) closeAsks(d.ids);
+  if (sheet.classList.contains('open') && (gtab === 'album' || gtab === 'cacadas')) render();
 });
 document.addEventListener('leonida:mask', (e) => {
   const lb = e.detail ? e.detail.label : '';
@@ -3283,6 +3695,7 @@ function liveEventsJogos() {
     if (qz.by !== me.id && quizLive(qz) && Date.now() - qz.t0 < 30 * 60000) { A.toast(`🧠 ${qz.nome} começou um quiz! Abra Galera → Jogos.`); publishQuiz(qz); }
   }
   checkTerr();
+  liveEventsDicas();
 }
 A.addLayer({
   under(g) {
@@ -3377,6 +3790,8 @@ function boot() {
   buildOrder();
   buildGroups();
   buildRegions();
+  checkDaily(false);
+  checkRegions(false);
   garPrev = new Set(A.garage);
   checkBadges(false);
   setTimeout(() => { checkMissions(false); streakNudge(); }, 3000);

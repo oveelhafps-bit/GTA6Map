@@ -295,6 +295,28 @@ function drawTiles() {
   }
 }
 
+// ---------------------------------------------------------------- temas do mapa
+// Uma camada de cor por cima dos tiles; calor, pinos e nomes vêm depois, com as cores de sempre.
+// Só usa modos de mistura do canvas, que todos os navegadores têm (o filtro do canvas não funciona no Safari).
+function drawTheme(k) {
+  const w = canvas.width, h = canvas.height;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const fill = (op, style, a = 1) => { ctx.globalCompositeOperation = op; ctx.globalAlpha = a; ctx.fillStyle = style; ctx.fillRect(0, 0, w, h); };
+  if (k === 'por') {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#ffb347'); g.addColorStop(0.5, '#ff5e62'); g.addColorStop(1, '#7a2a8a');
+    fill('soft-light', g); fill('screen', '#ff7a3c', 0.1);
+  } else if (k === 'noir') {
+    fill('saturation', '#000'); fill('overlay', '#fff', 0.12);
+  } else if (k === 'esm') {
+    fill('hue', '#19c37d'); fill('soft-light', '#0b3d2e', 0.35);
+  } else if (k === 'dia') {
+    fill('difference', '#fff'); fill('color', '#5b86d6'); fill('overlay', '#000', 0.25);
+  }
+  ctx.restore();
+}
+
 // ---------------------------------------------------------------- sprites neon
 const SPR = { pin: [], clu: [], chk: null, ready: false };
 const PIN_R = 13, PAD = 9;
@@ -668,6 +690,7 @@ const LAYERS = [];
 function draw(now = performance.now()) {
   frameNo++;
   drawTiles();
+  if (API.theme) drawTheme(API.theme);
   drawHeat();
   drawAreas();
   for (const ly of LAYERS) if (ly.under) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.under(ctx, now); }
@@ -1410,7 +1433,7 @@ document.addEventListener('keydown', (e) => {
 let toastT = 0, toastImp = 0;
 const toastQ = [];
 // avisos importantes (corrida, campeão, meta, medalha) não são atropelados: o próximo espera a vez
-const IMPORTANT = /^(🏁|🏆|👑|🥇|🥈|🥉|🔥|🎯|🏅|⚔️|📸|🧠|Medalha nova)/;
+const IMPORTANT = /^(🏁|🏆|👑|🥇|🥈|🥉|🔥|🎯|🏅|⚔️|📸|🧠|💡|🆘|Medalha nova)/;
 function hideToast() { clearTimeout(toastT); toastQ.length = 0; toastImp = 0; $('toast').classList.remove('show'); }
 function toast(msg) {
   if (performance.now() < toastImp) { if (!toastQ.includes(msg) && toastQ.length < 3) toastQ.push(msg); return; }
@@ -1587,6 +1610,7 @@ const API = window.LEONIDA = {
   addLayer(ly) { LAYERS.push(ly); requestDraw(); },
   addSheet(name, el, close) { EXTRA_SHEETS.push({ name, el, close }); },
   tapMode: null, cancelTapMode: null, onLongPress: null, onPinSheet: null, openGalera: null, noLabels: false,
+  theme: store.get('leonida:theme', ''),
 };
 
 const hot = window.claude && window.claude.hot;

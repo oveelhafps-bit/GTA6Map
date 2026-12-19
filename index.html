@@ -659,6 +659,59 @@ body.tapmode #rankPill,body.geobar #rankPill{opacity:0;pointer-events:none}
 .lrow .lk{flex:none;width:18px;font:400 16px/1 var(--disp);color:var(--yellow);text-align:center}
 .num.money,.money{font:400 16px/1 var(--disp);color:var(--yellow);white-space:nowrap}
 .hitem .num{flex:none;margin-left:6px}
+/* caçada do dia, quero pegar e pouco tempo */
+.gcard.daily{background:linear-gradient(160deg,rgba(255,140,66,.16),rgba(255,42,109,.1) 55%,rgba(177,76,255,.08));box-shadow:inset 0 0 0 1px rgba(255,140,66,.5),0 0 22px rgba(255,140,66,.14)}
+.gcard.daily h3>svg{color:var(--orange);filter:drop-shadow(0 0 6px rgba(255,140,66,.6))}
+.gcard.daily.done{box-shadow:inset 0 0 0 1px rgba(255,210,63,.75),0 0 24px rgba(255,210,63,.22)}
+.dck{flex:none;width:26px;height:26px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35);display:grid;place-items:center}
+.dck.on{box-shadow:none;color:var(--mint);filter:drop-shadow(0 0 6px rgba(45,255,180,.55))}
+.dck svg{width:26px;height:26px}
+.acts.tempo .act{flex:1;justify-content:center;min-width:64px;padding:0 8px}
+.act.wished{color:#ff8fb3;box-shadow:inset 0 0 0 1px rgba(255,42,109,.6)}
+.act.wished svg{fill:currentColor}
+/* álbum de figurinhas */
+.gcard.album h3>svg{color:var(--cyan);filter:drop-shadow(0 0 6px rgba(34,230,255,.5))}
+.gcard.album.done{box-shadow:inset 0 0 0 1px rgba(255,210,63,.75),0 0 24px rgba(255,210,63,.22)}
+.figs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 12px}
+.fig{display:flex;flex-direction:column;gap:6px;padding:6px 6px 8px;border:0;border-radius:14px;background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.14);color:var(--mute);cursor:pointer;text-align:center;min-width:0}
+.fig .fpic{position:relative;display:grid;place-items:center;aspect-ratio:4/3;border-radius:9px;overflow:hidden;background:repeating-linear-gradient(135deg,rgba(255,255,255,.035) 0 6px,transparent 6px 12px)}
+.fig .fpic b{font:400 22px/1 var(--disp);color:rgba(255,255,255,.28)}
+.fig .fnm{font-size:11.5px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.5em}
+.fig.on{background:linear-gradient(160deg,color-mix(in srgb,var(--c) 22%,transparent),rgba(255,255,255,.04));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 75%,transparent),0 0 14px color-mix(in srgb,var(--c) 22%,transparent);color:var(--ink)}
+.fig.on .fpic{background:#140823}
+.fig.on .fic{color:var(--c);filter:drop-shadow(0 0 6px var(--c))}
+.fig.on .fic svg{width:28px;height:28px}
+.fig.on .fnm{font-weight:650}
+/* dicas da galera */
+.rmsg.best{padding:8px;margin:8px -8px;border-radius:12px;background:rgba(255,210,63,.08);box-shadow:inset 0 0 0 1px rgba(255,210,63,.4)}
+.rmsg .tx em{display:block;font-style:normal;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--yellow)}
+.tipup{flex:none;align-self:center;height:34px;min-width:44px;padding:0 10px;border:0;border-radius:17px;background:var(--panel2);color:var(--ink);font:650 13.5px/1 Archivo,system-ui,sans-serif;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+.tipup.on{background:rgba(255,210,63,.18);box-shadow:inset 0 0 0 1px rgba(255,210,63,.7)}
+#askRow{margin:0 0 6px}
+.asknote{margin:0 0 8px;padding:9px 11px;border-radius:12px;background:rgba(255,140,66,.12);box-shadow:inset 0 0 0 1px rgba(255,140,66,.45);font-size:14px;line-height:1.4}
+.askbtn.on{box-shadow:inset 0 0 0 1px rgba(255,140,66,.7);color:#ffc49a}
+.gcard.asks{box-shadow:inset 0 0 0 1px rgba(255,140,66,.5)}
+.gcard.asks h3>svg{color:var(--orange);filter:drop-shadow(0 0 6px rgba(255,140,66,.6))}
+/* zerar região */
+.regrow{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:3px 8px;margin:10px 0;font-size:14px}
+.regrow b{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.regrow small{color:var(--mute);font-size:12.5px}
+.regrow .pt{grid-column:1/-1;height:7px;border-radius:7px;background:var(--panel2);overflow:hidden}
+.regrow .pt i{display:block;height:100%;min-width:3px;border-radius:7px;background:linear-gradient(90deg,#ff2a6d,#ff8c42)}
+.regrow.done b{color:var(--yellow)}
+.regrow.done .pt i{background:linear-gradient(90deg,#ffd23f,#fff3a8);box-shadow:0 0 8px rgba(255,210,63,.7)}
+/* temas do mapa */
+.gcard.themes h3>svg{color:var(--violet);filter:drop-shadow(0 0 6px rgba(177,76,255,.6))}
+.thms{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.thm{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:7px 7px 9px;border:0;border-radius:14px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.12);color:var(--ink);cursor:pointer;text-align:center;min-width:0}
+.thm i{display:block;height:44px;border-radius:9px}
+.thm b{font-weight:650;font-size:13.5px}
+.thm small{display:flex;align-items:center;justify-content:center;gap:4px;font-size:11.5px;color:var(--mute)}
+.thm small svg{width:12px;height:12px}
+.thm.on{box-shadow:inset 0 0 0 2px var(--cyan),0 0 16px rgba(34,230,255,.3)}
+.thm.on small{color:var(--cyan)}
+.thm.lock i{opacity:.4;filter:saturate(.5)}
+.thm.lock b{color:var(--mute)}
 </style>
 <section class="sheet" id="galera" aria-label="Galera" aria-hidden="true">
   <div class="grab" id="galGrab"><i></i></div>

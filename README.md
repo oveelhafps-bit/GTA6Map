@@ -37,6 +37,13 @@ Com a galera na sala:
 - **Perfil**: suas estatísticas (gráfico dos últimos 30 dias, ritmo e previsão de 100%) e **Trocar de celular sem perder nada**
   (backup em arquivo, ou "Sou eu" no perfil antigo dentro da sala).
 - **Caçadas → Rota completa**: o caminho mais curto para pegar tudo o que falta de uma categoria, com tempo estimado.
+- **Social → Caçada do dia**: 3 itens por dia (os mesmos do widget do iPhone); quem completa sobe no ranking de **Caçadas**.
+- **Álbum**: cada categoria é uma página de figurinhas; o que você pegou aparece com a foto, o que falta fica com o número.
+- **Dicas da galera** (em cada pino): recados com 👍 *Ajudou*, a melhor dica em cima e **Pedir dica pra galera**.
+- **Quero pegar**: marque itens no pino e monte a rota só com eles, em **Caçadas**.
+- **Caçadas → Tenho pouco tempo**: diga se tem 10, 20, 30 ou 45 minutos e o app monta o circuito que cabe.
+- **Metas → Zerar região**: medalha para cada região 100%, com o mapa das regiões.
+- **Perfil → Tema do mapa**: Pôr do sol, Noir, Esmeralda e Dia claro, liberados com 1, 3, 5 e 8 medalhas.
 
 No mapa: o botão de chama liga o **mapa de calor** do que falta pegar, e em **Camadas → Opções** fica o
 **modo sem spoiler** (escolha o capítulo em que você está). A lista **Perdíveis** fica em **Mais procurados**.
