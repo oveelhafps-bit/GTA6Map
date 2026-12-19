@@ -1,8 +1,10 @@
 /* Service worker do Mapa GTA 6 (Leonida): guarda o app no aparelho para abrir rápido e funcionar sem internet.
    Ao atualizar o site, troque VERSION para os aparelhos baixarem a versão nova. */
-const VERSION = 'leonida-app-20261219113236';
+const VERSION = 'leonida-app-20261219115231';
 const TILES = 'leonida-tiles-v1';
 const FONTS = 'leonida-fonts-v1';
+const SHOTS = 'leonida-shots-v1';   // fotos dos itens já vistas (vêm do Open GTA 6 Map)
+const SHOT_HOST = 'gta6.fbritoferreira.com';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..112,400..800&family=Righteous&family=Yellowtail&display=swap';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
@@ -41,7 +43,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keep = new Set([VERSION, TILES, FONTS]);
+    const keep = new Set([VERSION, TILES, FONTS, SHOTS]);
     for (const k of await caches.keys()) if (k.startsWith('leonida-') && !keep.has(k)) await caches.delete(k);
     await self.clients.claim();
   })());
@@ -74,6 +76,27 @@ async function staleWhileRevalidate(event, name, opts) {
   return res || new Response('Sem internet no momento.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 }
 
+async function shotFirst(event) {
+  const req = event.request;
+  const cache = await caches.open(SHOTS);
+  const hit = await cache.match(req);
+  if (hit) return hit;
+  try {
+    const res = await fetch(req);
+    if (res.ok && res.type !== 'opaque') {
+      const copy = res.clone();
+      event.waitUntil((async () => {
+        await cache.put(req, copy);
+        const keys = await cache.keys();
+        if (keys.length > 400) for (const k of keys.slice(0, keys.length - 300)) await cache.delete(k);
+      })());
+    }
+    return res;
+  } catch (e) {
+    return new Response('', { status: 504, statusText: 'Sem internet' });
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -82,6 +105,8 @@ self.addEventListener('fetch', (event) => {
     if (/\/neon\/\d+\/\d+_\d+\.webp$/.test(url.pathname)) event.respondWith(cacheFirst(req, TILES));
     else if (req.mode === 'navigate') event.respondWith(staleWhileRevalidate(event, VERSION, { ignoreSearch: true }));
     else event.respondWith(staleWhileRevalidate(event, VERSION));
+  } else if (url.hostname === SHOT_HOST && url.pathname.startsWith('/screenshots/')) {
+    event.respondWith(shotFirst(event));
   } else if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
     event.respondWith(staleWhileRevalidate(event, FONTS));
   }

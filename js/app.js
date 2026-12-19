@@ -35,7 +35,7 @@ let TI = null;
 const tiles = new Map();
 let frameNo = 0, raf = 0, anim = null;
 
-let CATS = [], CI = {}, STR = [], REC = [], N = 0, RANK = [];
+let CATS = [], CI = {}, STR = [], REC = [], N = 0, RANK = [], VS = [];
 let PX, PY, PC, PF, PT, VIS;
 const IDX = new Map();
 const RANKOF = new Map();
@@ -57,9 +57,10 @@ const TAGS = [
   { b: 8, n: 'Com silenciador', one: 'Com silenciador', parent: 'lendaria', icon: 'volume-x', w: 'silenciador silenciada silenciadas' },
   { b: 16, n: 'Sem silenciador', one: 'Sem silenciador', parent: 'lendaria', icon: 'volume-2', w: 'sem silenciador' },
   { b: 32, n: 'Submetralhadoras', one: 'Submetralhadora', parent: 'lendaria', icon: 'zap', w: 'submetralhadora submetralhadoras smg' },
+  { b: 64, n: 'Sem rastreador', one: 'Sem rastreador', parent: 'carro', icon: 'radar', w: 'sem rastreador moses vender' },
 ];
 const TAGCOUNT = {};
-const RANKTAB = { carros: 'Carros', armas: 'Armas', silenciadas: 'Com silenciador', blindados: 'Blindados' };
+const RANKTAB = { valor: 'Mais valiosos', moses: 'Sem rastreador', casas: 'Casas com loot', carros: 'Carros', armas: 'Armas', silenciadas: 'Com silenciador', blindados: 'Blindados' };
 
 // ---------------------------------------------------------------- tamanho
 function topInset() { return Math.max(130, Math.round($('top').getBoundingClientRect().bottom) + 14); }
@@ -661,6 +662,50 @@ function factRows(facts) {
   return '<dl>' + facts.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('') + '</dl>';
 }
 const nameOf = (i) => STR[REC[i][3]] || CATS[PC[i]].n;
+// foto real: vem do Open GTA 6 Map, que publica as imagens para outros apps usarem (a imagem é do jogo, da Rockstar)
+const SHOT_BASE = 'https://gta6.fbritoferreira.com/screenshots/';
+const shotUrl = (i) => { const f = REC[i][8], id = REC[i][9]; return f & 4 ? SHOT_BASE + (f & 64 ? id + '.jpg' : f & 32 ? id + '.webp' : 'gta6-' + id + '.webp') : ''; };
+function wireShots(root) {
+  for (const im of root.querySelectorAll('img.shot')) {
+    const ok = () => im.closest('.shotbox').classList.add('ok');
+    const bad = () => { const b = im.closest('.shotbox'); b.classList.add('bad'); im.remove(); };
+    if (im.complete && im.naturalWidth) ok(); else { im.addEventListener('load', ok, { once: true }); im.addEventListener('error', bad, { once: true }); }
+  }
+}
+// carros: venda, registro e rastreador (do scan do WAiNK, com a fonte)
+const brl = (n) => 'US$ ' + fmt(n);
+const TRK = { n: 'Sem rastreador', s: 'Normal (amarelo)', a: 'Avançado (vermelho)', m: 'Militar', v: 'Varia de carro para carro' };
+const TRK_TIP = {
+  n: 'O Moses compra e registra na oficina dele, em Port Gellhorn, a partir do Capítulo 2. O Pay ’n’ Spray também aceita, a partir do Capítulo 3.',
+  s: 'O Moses não aceita. Qualquer Pay ’n’ Spray compra ou registra a partir do Capítulo 3, até 3 carros por dia. O rastreador sai quando você registra.',
+  a: 'Se você andar devagar, a polícia é avisada. Só o Randy compra, e só se o carro estiver na lista dele; depois do trampo do Mamba GT, no Capítulo 4, o Pay ’n’ Spray também aceita.',
+  m: 'A polícia sempre sabe onde ele está. Não dá para vender nem registrar.',
+  v: 'O mesmo modelo pode vir com ou sem rastreador: escaneie com o WAiNK antes de levar.',
+};
+function vehicleCard(v) {
+  const [sell, reg, tr, ps, ts] = v;
+  const src = (k) => (k >= 0 && VS[k] ? `<a href="${esc(VS[k][1])}" target="_blank" rel="noopener">${esc(VS[k][0])}</a>` : '');
+  const srcs = [...new Set([src(ps), src(ts)].filter(Boolean))].join(' e ');
+  return `<div class="vcard">
+    <div class="vrow"><span>${icon('banknote')}Venda</span><b>${sell ? brl(sell) : '—'}</b></div>
+    <div class="vrow"><span>${icon('receipt')}Registro</span><b>${reg ? brl(reg) : '—'}</b></div>
+    <div class="vrow tr ${tr || 'x'}"><span>${icon('radar')}Rastreador</span><b>${tr ? TRK[tr] : 'Não catalogado'}</b></div>
+    <p class="vtip">${tr ? TRK_TIP[tr] : 'Escaneie com o WAiNK para ver o rastreador: é ele que decide quem compra o carro.'}</p>
+    <p class="vsrc">${srcs ? 'Números do scan do WAiNK, segundo ' + srcs + '. ' : ''}Carro batido vende por menos.</p></div>`;
+}
+const vehicleNote = (art) => (['plane', 'heli', 'boat'].includes(art)
+  ? `<div class="vcard none"><p class="vtip">${icon('radar')}Barcos e aeronaves não dá para vender, e registrar também não.</p></div>`
+  : art === 'bicycle' ? '' : `<div class="vcard none"><p class="vtip">${icon('scan-line')}Preço deste ainda não catalogado. Escaneie com o WAiNK: aparecem a venda, o registro e o rastreador.</p></div>`);
+function houseList(ids) {
+  const rows = ids.map((id) => {
+    const j = IDX.get(id);
+    if (j == null) return '';
+    const c = CATS[PC[j]], done = PF[j] & 128, sh = shotUrl(j);
+    const pic = sh ? `<span class="hthumb shotbox"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><img class="shot" src="${esc(sh)}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"></span>` : `<span class="badge" style="--c:${c.c}">${icon(done ? 'circle-check' : c.i)}</span>`;
+    return `<button class="hitem${done ? ' done' : ''}" data-hi="${j}">${pic}<span class="tx"><b>${esc(nameOf(j))}</b><span>${esc(c.n)}${done ? ' · ' + doneWord(c)[0] : ''}</span></span>${icon('chevron-right')}</button>`;
+  }).join('');
+  return `<div class="hlist"><h3>O que tem dentro</h3>${rows}</div>`;
+}
 const variant = (id) => { let h = 0; for (let k = 0; k < id.length; k++) h = (h * 31 + id.charCodeAt(k)) | 0; return Math.abs(h) % 4; };
 const areaOf = (i) => (REC[i][5] >= 0 ? STR[REC[i][5]] : '');
 function select(i, opt = {}) {
@@ -685,14 +730,23 @@ function select(i, opt = {}) {
   const id = r[9];
   const art = r[14] || '';
   let links = '', photo = '';
+  const ex = r[15] || null;
+  let shot = shotUrl(i), shotCred = 'Foto do jogo · Open GTA 6 Map';
+  if (!shot && ex && ex.h) {                       // casa: a foto de um item lá de dentro
+    for (const hid of ex.h) { const j = IDX.get(hid); if (j != null && shotUrl(j)) { shot = shotUrl(j); shotCred = 'Foto de dentro · Open GTA 6 Map'; break; } }
+  }
   if (flags & 8 && r[11]) links = `<span class="src">Resumo de <a href="${esc(r[11])}" target="_blank" rel="noopener">${esc(new URL(r[11]).hostname)}</a></span>`;
+  else if (id.startsWith('casa-')) links = '<span class="src">Casa montada por este app juntando os itens do <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> que ficam lá dentro.</span>';
   else if (!id.startsWith('cur-')) {
-    if (flags & 4) photo = `<a class="act photo" href="${ogmUrl(id)}" target="_blank" rel="noopener">${icon('camera')}Ver foto real</a>`;
-    links = `<span class="src">${flags & 4 ? 'A foto e mais detalhes ficam' : 'Mais detalhes'} no <a href="${ogmUrl(id)}" target="_blank" rel="noopener">Open GTA 6 Map</a>. A ilustração acima é deste app.</span>`;
+    if (flags & 4) photo = `<a class="act photo" href="${ogmUrl(id)}" target="_blank" rel="noopener">${icon('external-link')}Mais fotos e detalhes</a>`;
+    links = `<span class="src">${shot ? 'Foto do jogo (imagem da Rockstar Games) e detalhes do' : 'Mais detalhes no'} <a href="${ogmUrl(id)}" target="_blank" rel="noopener">Open GTA 6 Map</a>.${shot ? '' : ' A ilustração acima é deste app.'}</span>`;
   }
   const banner = window.artScene(art || null, window.ICONS[cat.i], art ? { h: 116, k: 0.84, sun: 0.46, v: variant(id), label: 'Ilustração de ' + name } : { h: 80, label: cat.n });
+  const isCar = cat.k === 'carro' || cat.k === 'pedido';
+  const vblock = ex && ex.v ? vehicleCard(ex.v) : isCar ? vehicleNote(art) : '';
+  const hblock = ex && ex.h ? houseList(ex.h) : '';
   pinBody.innerHTML = `
-    <div class="banner">${banner}</div>
+    <div class="banner${shot ? ' shotbox' : ''}">${banner}${shot ? `<a class="shotlink" href="${esc(shot)}" target="_blank" rel="noopener" aria-label="Abrir a foto"><img class="shot" src="${esc(shot)}" alt="Foto de ${esc(name)} no jogo" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"></a><span class="shotcred">${shotCred}</span>` : ''}</div>
     <div class="hd">
       <span class="badge" style="--c:${cat.c}">${icon(cat.i)}</span>
       <div><h2>${esc(name)}</h2><div class="sub">${esc([typ, area].filter(Boolean).join(' · '))}</div></div>
@@ -701,6 +755,7 @@ function select(i, opt = {}) {
     <div class="tags">${tags.join('')}</div>
     ${r[6] ? `<p>${esc(r[6])}</p>` : ''}
     ${factRows(r[7])}
+    ${vblock}${hblock}
     ${rl ? `<div class="rl">Inspirado em: ${esc(rl)}</div>` : ''}
     <div class="acts">
       ${trackable ? `<button class="act ${isF ? 'done' : 'primary'}" id="pinFound">${icon(isF ? 'circle-check' : 'check')}${isF ? doneWord(cat)[2] : doneWord(cat)[3]}</button>` : ''}
@@ -709,6 +764,8 @@ function select(i, opt = {}) {
     </div>
     ${links}`;
   $('pinClose').onclick = closePin;
+  wireShots(pinBody);
+  for (const hb of pinBody.querySelectorAll('.hitem')) hb.onclick = () => { const j = +hb.dataset.hi; reveal(j); select(j, { fly: 'zoom' }); };
   if (trackable) $('pinFound').onclick = () => toggleFound(i);
   $('pinNext').onclick = () => nextNearby(i);
   if (typeof API.onPinSheet === 'function') { try { API.onPinSheet(i, pinBody); } catch (err) { console.error(err); } }
@@ -802,12 +859,13 @@ function dragClose(sheet, handle, onClose) {
 }
 
 // ---------------------------------------------------------------- filtros rápidos
-function savePrefs() { prefs.cats = CATS.filter((c, k) => enabled[k]).map((c) => c.k); prefs.tag = tagFilter; store.set('gta6map:prefs', prefs); }
+function savePrefs() { prefs.cats = CATS.filter((c, k) => enabled[k]).map((c) => c.k); prefs.seen = CATS.map((c) => c.k); prefs.tag = tagFilter; store.set('gta6map:prefs', prefs); }
 const CHIPS = [
   { id: 'all', label: 'Tudo', icon: 'map', color: '#22e6ff' },
   { id: 'rank', label: 'Mais procurados', icon: 'trophy', color: '#ffd23f', action: true },
   { id: 'galera', label: 'Social', icon: 'users', color: '#22e6ff', action: true },
   { id: 'carro', label: 'Carros raros', cats: ['carro'] },
+  { id: 'casa', label: 'Casas com loot', cats: ['casa'] },
   { id: 'lendaria', label: 'Armas lendárias', cats: ['lendaria'] },
   { id: 'relogio', label: 'Relógios', cats: ['relogio'] },
   { id: 'missao', label: 'Missões', cats: ['missao', 'pedido'] },
@@ -956,6 +1014,8 @@ function renderLayers() {
       <p>Locais: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (fbritoferreira e colaboradores), <a href="https://creativecommons.org/licenses/by/4.0/deed.pt-br" target="_blank" rel="noopener">CC BY 4.0</a>, traduzido, reorganizado em categorias e com lugares mesclados.</p>
       <p>Mapa base desenhado por este app a partir dos geodados do <a href="https://github.com/rolux/gtageolib" target="_blank" rel="noopener">gtadb.org / gtageolib</a> (CC BY 4.0): costa, relevo, prédios e estradas.</p>
       <p>Missões e melhorias resumidas de <a href="https://conquestcapped.com/guides/gta-6/strangers-and-freaks/" target="_blank" rel="noopener">ConquestCapped</a> e <a href="https://meowdb.com/gta6/stat-boosts" target="_blank" rel="noopener">MeowDB</a>. Rankings, blindados e silenciadores: fontes citadas em “Mais procurados”. Ícones: <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC).</p>
+      <p>Preço de venda, registro e rastreador dos carros: dados da <a href="https://meowdb.com/gta6/keep-or-sell" target="_blank" rel="noopener">NiaDB</a> (<a href="https://meowdb.com/gta6/owning-cars" target="_blank" rel="noopener">rastreadores</a>), completados com números pontuais de MetaForge, GuruGamer, Dexerto e outros guias, citados no cartão de cada carro.</p>
+      <p>Fotos dos itens: imagens do jogo (Rockstar Games), carregadas do <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a>, que as publica para outros apps usarem. Casas com loot: montadas por este app juntando os itens que ficam dentro de cada casa.</p>
       <p>Sala da galera: passa pelos servidores MQTT públicos e gratuitos da <a href="https://www.emqx.com/en/mqtt/public-mqtt5-broker" target="_blank" rel="noopener">EMQX</a> e da <a href="https://www.hivemq.com/mqtt/public-mqtt-broker/" target="_blank" rel="noopener">HiveMQ</a>, cifrada com o código da sala. Vai só nick, avatar, frase e progresso.</p>
       <p>Seu progresso fica salvo neste aparelho.</p>
     </div>`;
@@ -1024,13 +1084,15 @@ function renderRank() {
     const art = REC[i][14] || null;
     const isF = PF[i] & 128;
     const where = [areaOf(i), isF ? doneWord(cat)[0] : ''].filter(Boolean).join(' · ');
+    const shot = shotUrl(i);
     return `<button class="rcard${n < 3 ? ' top' : ''}" data-i="${i}">
-      <span class="pic">${window.artScene(art, window.ICONS[cat.i], { w: 200, h: 150, v: variant(id), label: 'Ilustração de ' + nameOf(i) })}<span class="n">${n + 1}</span></span>
+      <span class="pic${shot ? ' shotbox' : ''}">${window.artScene(art, window.ICONS[cat.i], { w: 200, h: 150, v: variant(id), label: 'Ilustração de ' + nameOf(i) })}${shot ? `<img class="shot" src="${esc(shot)}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer">` : ''}<span class="n">${n + 1}</span></span>
       <span class="tx"><b>${esc(nameOf(i))}</b><span>${esc(why)}</span><em class="${isF ? 'ok' : ''}">${esc(where)} · Ver no mapa ›</em></span>
     </button>`;
   }).join('');
   const src = R.src.map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join(', ');
-  $('rankBody').innerHTML = `<p class="rsrc">${esc(R.s)}</p>${cards}<p class="rsrc">Segundo ${src}. É a opinião desses guias, resumida aqui; os números podem mudar com atualizações do jogo. Os desenhos são ilustrações deste app.</p>`;
+  $('rankBody').innerHTML = `<p class="rsrc">${esc(R.s)}</p>${cards}<p class="rsrc">Segundo ${src}. ${R.k === 'casas' ? 'Lista montada por este app com o que fica dentro de cada casa.' : R.k === 'valor' || R.k === 'moses' ? 'Valores lidos no scan do WAiNK; carro batido vende por menos.' : 'É a opinião desses guias, resumida aqui; os números podem mudar com atualizações do jogo.'} As fotos são do jogo (Rockstar Games), via Open GTA 6 Map; os desenhos são deste app.</p>`;
+  wireShots($('rankBody'));
 }
 $('rtabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; rtab = +b.dataset.k; renderRank(); $('rankBody').scrollTop = 0; });
 $('rankBody').addEventListener('click', (e) => {
@@ -1211,7 +1273,7 @@ async function fetchJSON(url, onBytes) {
   return JSON.parse(new TextDecoder().decode(all));
 }
 function loadData(D) {
-  CATS = D.cats; STR = D.s; REC = D.p; N = REC.length; RANK = D.rank || [];
+  CATS = D.cats; STR = D.s; REC = D.p; N = REC.length; RANK = D.rank || []; VS = D.vs || [];
   CI = {}; CATS.forEach((c, k) => { CI[c.k] = k; });
   PX = new Float32Array(N); PY = new Float32Array(N); PC = new Uint8Array(N); PF = new Uint8Array(N); PT = new Uint8Array(N); VIS = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
@@ -1226,7 +1288,10 @@ function loadData(D) {
     RANKOF.get(id).push({ pos: n + 1, t: R.t });
   });
   enabled = new Uint8Array(CATS.length);
-  if (Array.isArray(prefs.cats)) CATS.forEach((c, k) => { enabled[k] = prefs.cats.includes(c.k) ? 1 : 0; });
+  if (Array.isArray(prefs.cats)) {
+    const seen = Array.isArray(prefs.seen) ? new Set(prefs.seen) : null;
+    CATS.forEach((c, k) => { enabled[k] = prefs.cats.includes(c.k) ? 1 : (seen ? (seen.has(c.k) ? 0 : c.on) : (c.k === 'casa' ? c.on : 0)); });
+  }
   else CATS.forEach((c, k) => { enabled[k] = c.on; });
   tagFilter = tagOf(prefs.tag) ? prefs.tag : 0;
 }

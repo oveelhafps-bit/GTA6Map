@@ -900,7 +900,7 @@ function mqttConn(url, topic, onMsg, onState) {
   function later() {
     if (c.dead) return;
     clearTimeout(c.timer);
-    const ms = Math.min(60000, 1500 * 2 ** Math.min(c.retry++, 6)) * (0.75 + Math.random() * 0.5);
+    const ms = Math.min(30000, 1500 * 2 ** Math.min(c.retry++, 5)) * (0.75 + Math.random() * 0.5);
     c.timer = setTimeout(open, ms);
   }
   function open() {
@@ -1030,13 +1030,14 @@ async function onRelayMsg(topic, payload) {
   saveCache();
   onLive();
 }
-function onRelayState() {
+function onRelayState(c) {
   const conns = live.conns;
   const prev = live.status;
   if (conns.some((c) => c.up)) { live.status = 'on'; live.err = ''; }
   else if (conns.length && conns.every((c) => c.fails >= 2)) { live.status = 'err'; live.err = 'Sem conexão com a sala agora. O app tenta de novo sozinho.'; }
   else live.status = 'wait';
-  if (live.status === 'on' && prev !== 'on') { publishMe(); publishAllPins(); }
+  // cada servidor que (re)conecta recebe de novo o que é nosso: se ele reiniciou, perdeu o que guardava
+  if (c && c.up) { publishMe(); publishAllPins(); }
   onLive();
 }
 let liveGen = 0;
@@ -1074,9 +1075,10 @@ function liveSend(path, val, method) {
   const t = Date.now();
   live.ts[path] = t;
   saveCache();
-  if (val === null || method === 'DELETE') { for (const c of conns) c.pub(topic, new Uint8Array(0)); return true; }
-  seal(path, { v: val, t }, key).then((payload) => { if (live.key === key) for (const c of conns) c.pub(topic, payload); });
-  return true;
+  const del = val === null || method === 'DELETE';
+  // jogador que saiu e pino apagado viram uma "lápide" retida: quem estava offline também fica sabendo
+  if (del && parts[0] !== 'jogadores' && parts[0] !== 'pinos') { for (const c of conns) c.pub(topic, new Uint8Array(0)); return true; }
+  return seal(path, { v: del ? null : val, t }, key).then((payload) => { for (const c of conns) if (!c.dead) c.pub(topic, payload); return true; });
 }
 const myRecord = (away) => ({ nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), d: dayCount(), s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: away ? 0 : Date.now() });
 function publishMe(away) {
@@ -1126,11 +1128,16 @@ function ensureSala() {
   sala = { code: rid(12), g: me.galera || '', auto: 1 };
   store.set('leonida:sala', sala);
 }
-function joinSala(s) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// avisa a sala que você saiu (lápide retida) e só depois fecha a conexão
+async function leaveRoom() {
+  if (live.key && live.conns.some((c) => c.up)) { await liveSend('/jogadores/' + me.id, null); await sleep(300); }
+  liveStop();
+}
+async function joinSala(s) {
   if (!okCode(s.code)) return;
   if (sala && sala.code !== s.code) {
-    if (live.key) liveSend('/jogadores/' + me.id, null);                                  // sai da sala de antes
-    liveStop();
+    await leaveRoom();                                                                    // sai da sala de antes
     if (!othersInRoom()) store.set(cacheKey(sala.code), null);                            // sala vazia: nada para guardar
   }
   sala = { code: s.code, g: s.g || '', auto: 0 };
@@ -1454,9 +1461,8 @@ body.addEventListener('click', async (e) => {
     case 'sala-retry': for (const c of live.conns) c.wake(); render(); break;
     case 'sala-new': {
       if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.innerHTML = icon('wifi-off') + 'Toque de novo para sair'; break; }
-      liveSend('/jogadores/' + me.id, null);
       const old = sala.code;
-      liveStop(); store.set(cacheKey(old), null);
+      await leaveRoom(); store.set(cacheKey(old), null);
       sala = null; live.data = {}; live.ts = {}; live.code = '';
       ensureSala(); liveStart(); A.requestDraw(); renderPill(); render();
       A.toast('Você saiu da sala. Já tem uma sala nova só sua.');
