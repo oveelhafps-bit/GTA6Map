@@ -956,7 +956,8 @@ function renderLayers() {
       <p>Locais: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (fbritoferreira e colaboradores), <a href="https://creativecommons.org/licenses/by/4.0/deed.pt-br" target="_blank" rel="noopener">CC BY 4.0</a>, traduzido, reorganizado em categorias e com lugares mesclados.</p>
       <p>Mapa base desenhado por este app a partir dos geodados do <a href="https://github.com/rolux/gtageolib" target="_blank" rel="noopener">gtadb.org / gtageolib</a> (CC BY 4.0): costa, relevo, prédios e estradas.</p>
       <p>Missões e melhorias resumidas de <a href="https://conquestcapped.com/guides/gta-6/strangers-and-freaks/" target="_blank" rel="noopener">ConquestCapped</a> e <a href="https://meowdb.com/gta6/stat-boosts" target="_blank" rel="noopener">MeowDB</a>. Rankings, blindados e silenciadores: fontes citadas em “Mais procurados”. Ícones: <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC).</p>
-      <p>Seu progresso fica salvo só neste navegador.</p>
+      <p>Sala da galera: passa pelos servidores MQTT públicos e gratuitos da <a href="https://www.emqx.com/en/mqtt/public-mqtt5-broker" target="_blank" rel="noopener">EMQX</a> e da <a href="https://www.hivemq.com/mqtt/public-mqtt-broker/" target="_blank" rel="noopener">HiveMQ</a>, cifrada com o código da sala. Vai só nick, avatar, frase e progresso.</p>
+      <p>Seu progresso fica salvo neste aparelho.</p>
     </div>`;
     $('oHide').onclick = () => { prefs.hideFound = !prefs.hideFound; savePrefs(); computeVis(); renderLayers(); };
     $('oLab').onclick = () => { prefs.labels = !prefs.labels; savePrefs(); renderLayers(); requestDraw(); };

@@ -1,6 +1,6 @@
 /* Service worker do Mapa GTA 6 (Leonida): guarda o app no aparelho para abrir rápido e funcionar sem internet.
    Ao atualizar o site, troque VERSION para os aparelhos baixarem a versão nova. */
-const VERSION = 'leonida-app-20261219105614';
+const VERSION = 'leonida-app-20261219112944';
 const TILES = 'leonida-tiles-v1';
 const FONTS = 'leonida-fonts-v1';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..112,400..800&family=Righteous&family=Yellowtail&display=swap';

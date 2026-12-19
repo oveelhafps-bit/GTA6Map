@@ -1,6 +1,6 @@
 /* Galera: recursos para jogar junto com os amigos.
-   Tudo fica salvo no aparelho; o que vai para os amigos sai por link (#g=...) ou, se a galera ligar,
-   por uma sala ao vivo num banco grátis do Firebase (Realtime Database, acesso pela API REST). */
+   Tudo fica salvo no aparelho; o que vai para os amigos sai por link (#g=...) e pela sala ao vivo, que
+   passa por servidores MQTT públicos e gratuitos, sem conta e sem configurar nada (tudo cifrado). */
 (() => {
 'use strict';
 const A = window.LEONIDA;
@@ -36,8 +36,8 @@ let here = store.get('leonida:here', null);
 let chal = store.get('leonida:chal', null);
 let records = store.get('leonida:records', []);
 let sala = store.get('leonida:sala', null);
-const saveMe = () => store.set('leonida:me', me);
-const saveFriends = () => store.set('leonida:friends', friends);
+const saveMe = () => { store.set('leonida:me', me); if (typeof renderPill === 'function') renderPill(); };
+const saveFriends = () => { store.set('leonida:friends', friends); if (typeof renderPill === 'function') renderPill(); };
 const saveHunts = () => { store.set('leonida:hunts', hunts); store.set('leonida:huntCur', huntCur); };
 const savePins = () => { store.set('leonida:mypins', myPins); store.set('leonida:fpins', fPins); };
 let pending = null;      // link recebido esperando uma escolha
@@ -50,7 +50,6 @@ let roleCat = 'tudo';
 let linkBox = '';
 let viewProfile = null;  // perfil aberto no Social
 let rankBy = 'total';
-let liveSetup = false;   // passo a passo do ao vivo aberto
 const myBadges = new Set(store.get('leonida:badges', []));
 
 // ---------------------------------------------------------------- utilidades
@@ -72,6 +71,8 @@ const trackable = (i) => catOf(i).t === 1;
 function weekStart() { const d = new Date(); const day = (d.getDay() + 6) % 7; d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - day); return d.getTime(); }
 const myCount = () => A.found.size;
 function weekCount() { const t0 = weekStart(); let n = 0; for (const k in A.foundAt) if (A.foundAt[k] >= t0 && A.found.has(k)) n++; return n; }
+function dayStart() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function dayCount() { const t0 = dayStart(); let n = 0; for (const k in A.foundAt) if (A.foundAt[k] >= t0 && A.found.has(k)) n++; return n; }
 
 // grupos do ranking, títulos e medalhas
 const GROUPS = [
@@ -250,7 +251,7 @@ function clean(o) {
   const k = o.k;
   const base = { k, de: clampStr(o.de || o.n, 24), cor: okColor(o.cor), t: +o.t || Date.now(), c: typeof o.c === 'string' ? o.c.slice(0, 8) : '' };
   const okSet = (s) => (typeof s === 'string' && /^[A-Za-z0-9_-]*$/.test(s) && s.length <= 6000 ? s : '');
-  if (k === 'p') return Object.assign(base, { id: okId(o.id, 16) || rid(10), n: clampStr(o.n, 24) || 'Amigo', e: okEmoji(o.e), f: clampStr(o.f, 60), ch: Math.max(0, +o.ch | 0), s: okSet(o.s), q: Math.max(0, +o.q | 0), w: Math.max(0, +o.w | 0) });
+  if (k === 'p') return Object.assign(base, { id: okId(o.id, 16) || rid(10), n: clampStr(o.n, 24) || 'Amigo', e: okEmoji(o.e), f: clampStr(o.f, 60), ch: Math.max(0, +o.ch | 0), s: okSet(o.s), q: Math.max(0, +o.q | 0), w: Math.max(0, +o.w | 0), d: Math.max(0, +o.d | 0) });
   if (k === 'h') return Object.assign(base, { n: clampStr(o.n, 40) || 'Caçada', s: okSet(o.s) });
   if (k === 'm') {
     const p = (Array.isArray(o.p) ? o.p : []).slice(0, 150).map((a) => Array.isArray(a) && {
@@ -260,7 +261,7 @@ function clean(o) {
     return Object.assign(base, { p });
   }
   if (k === 'd') { const id = okId(o.i, 80); return id && A.IDX.has(id) ? Object.assign(base, { i: id, ms: Math.max(0, +o.ms | 0) }) : null; }
-  if (k === 's') { const db = okDb(o.db), code = typeof o.code === 'string' && /^[a-z0-9]{16,40}$/.test(o.code) ? o.code : null; return db && code ? Object.assign(base, { db, code, g: clampStr(o.g, 30) }) : null; }
+  if (k === 's') { const code = okCode(o.code); return code ? Object.assign(base, { code, g: clampStr(o.g, 30) }) : null; }
   return null;
 }
 const TAB_OF = { p: 'social', h: 'cacadas', m: 'pinos', d: 'desafio', s: 'social' };
@@ -275,6 +276,7 @@ async function importPayload(payload) {
   try { obj = clean(JSON.parse(await unzip(payload))); } catch (e) { obj = null; }
   if (!obj) { A.toast('Esse link não abriu. Peça para mandarem de novo.'); return; }
   if (obj.c && CHK && obj.c !== CHK && (obj.k === 'p' || obj.k === 'h')) obj.warn = true;
+  if (obj.k === 's') { gotInvite(obj); return; }
   pending = obj;
   viewProfile = null;
   openGalera(TAB_OF[obj.k]);
@@ -287,9 +289,9 @@ function handleHash() {
 }
 window.addEventListener('hashchange', () => { if (A.ready) handleHash(); });
 function pastedLink(text) {
-  const m = String(text || '').match(/#g=([A-Za-z0-9_-]+)/);
-  if (!m) { A.toast('Não achei um link do mapa nesse texto.'); return; }
-  importPayload(m[1]);
+  const r = readCode(text);
+  if (!r) { A.toast('Não achei um link nem um código da sala nesse texto.'); return; }
+  if (r.link) importPayload(r.link); else gotInvite({ k: 's', code: r.code, g: '', de: '' });
 }
 
 // ---------------------------------------------------------------- painel
@@ -376,8 +378,8 @@ function tabPerto() {
 // ---------------------------------------------------------------- aba Amigos (placar e comparação)
 function players() {
   const map = new Map();
-  map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, e: me.emoji, f: me.frase, ch: records.length, q: myCount(), w: weekCount(), t: Date.now(), v: Date.now(), me: true });
-  for (const f of friends) if (f.id !== me.id) map.set(f.id, Object.assign({}, f, { saved: true }));
+  map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, e: me.emoji, f: me.frase, ch: records.length, q: myCount(), w: weekCount(), d: dayCount(), t: Date.now(), v: Date.now(), me: true });
+  for (const f of friends) if (f.id !== me.id) map.set(f.id, Object.assign({}, f, { saved: true, w: f.t >= weekStart() ? f.w || 0 : 0, d: f.t >= dayStart() ? f.d || 0 : 0 }));
   const lp = liveData('jogadores');
   if (lp) for (const id in lp) {
     if (id === me.id || !okId(id, 16)) continue;
@@ -387,7 +389,7 @@ function players() {
     if (old && old.t > t) { old.live = true; old.v = +p.v || 0; continue; }
     map.set(id, {
       id, nome: clampStr(p.nome, 24) || 'Amigo', cor: okColor(p.cor), e: okEmoji(p.e), f: clampStr(p.f, 60), ch: Math.max(0, +p.ch | 0),
-      q: Math.max(0, +p.n | 0), w: t >= weekStart() ? Math.max(0, +p.w | 0) : 0, s: typeof p.s === 'string' ? p.s : '', t, v: +p.v || 0, live: true, saved: !!old,
+      q: Math.max(0, +p.n | 0), w: t >= weekStart() ? Math.max(0, +p.w | 0) : 0, d: t >= dayStart() ? Math.max(0, +p.d | 0) : 0, s: typeof p.s === 'string' ? p.s : '', t, v: +p.v || 0, live: true, saved: !!old,
     });
   }
   return [...map.values()].sort((a, b) => b.q - a.q || b.w - a.w);
@@ -429,32 +431,65 @@ function tabSocial() {
       <button class="act" data-act="pending-clear">Ignorar</button></div>${appNote()}</div>`;
   }
   if (pending && pending.k === 's') {
-    h += inFrame ? '' : `<div class="gcard hl"><h3>${esc(pending.de || 'Um amigo')} te chamou para o social ao vivo${pending.g ? ' da galera ' + esc(pending.g) : ''}</h3><p>No ao vivo, o ranking, as conquistas e os recados de todo mundo aparecem na hora.</p>
-      <div class="acts"><button class="act primary" data-act="sala-join">${icon('wifi')}Entrar</button><button class="act" data-act="pending-clear">Agora não</button></div>${appNote()}</div>`;
+    const n = othersInRoom();
+    h += inFrame ? '' : `<div class="gcard hl"><h3>${esc(pending.de || 'Um amigo')} te chamou para a sala${pending.g ? ' da galera ' + esc(pending.g) : ''}</h3><p>Na sala, o ranking, as conquistas e os recados de todo mundo aparecem na hora.${n ? ` Você vai sair da sala atual, onde ${n === 1 ? 'tem mais 1 pessoa' : `tem mais ${n} pessoas`}.` : ''}</p>
+      <div class="acts"><button class="act primary" data-act="sala-join">${icon('wifi')}Entrar na sala</button><button class="act" data-act="pending-clear">Agora não</button></div>${appNote()}</div>`;
   }
   const ps = players();
   const meP = ps.find((p) => p.me);
   const myStats = statsOf(meP);
-  const pos = ps.slice().sort((a, b) => b.q - a.q).findIndex((p) => p.me) + 1;
-  h += `<div class="gcard"><div class="phead">${ava(myName(), me.cor, true, me.emoji)}<div style="flex:1"><h3 style="margin:0">${esc(myName())}</h3><p style="margin:2px 0 0">${esc(titleOf(myStats.total))}${ps.length > 1 ? ` · ${pos}º da galera` : ''}</p></div>
+  h += rankingBlock(ps);
+  const alone = !othersInRoom();
+  if (alone) h += liveCard();
+  h += `<div class="gcard"><div class="phead">${ava(myName(), me.cor, true, me.emoji)}<div style="flex:1"><h3 style="margin:0">${esc(myName())}</h3><p style="margin:2px 0 0">${esc(titleOf(myStats.total))} · ${fmt(myBadges.size)} medalha${myBadges.size === 1 ? '' : 's'}</p></div>
       <button class="mini" data-act="profile" data-id="${esc(me.id)}">Ver perfil</button></div>
-    <div class="stat3"><button data-act="profile" data-id="${esc(me.id)}"><b>${fmt(myStats.total)}</b><span>encontrados</span></button><button data-act="profile" data-id="${esc(me.id)}"><b>${fmt(meP.w)}</b><span>nesta semana</span></button><button data-act="profile" data-id="${esc(me.id)}"><b>${fmt(myBadges.size)}</b><span>medalhas</span></button></div>
     ${me.nome ? '' : `<p>Escolha seu nick em <b>Perfil</b> para aparecer certinho no ranking.</p>`}
     <div class="acts"><button class="act primary" data-act="share-progress">${icon('share-2')}Mandar meu progresso</button>${me.nome ? '' : `<button class="act" data-act="go-perfil">${icon('user')}Escolher nick</button>`}</div></div>`;
-  h += liveCard();
-  h += '<div class="grp"><h3>Ranking da galera</h3></div>';
-  h += `<div class="chiprow scroll">${RANK_BY.map(([k, n]) => `<button class="chip" data-act="rank-by" data-k="${k}" aria-pressed="${k === rankBy}">${n}</button>`).join('')}</div>`;
-  const rows = ps.map((p) => { const st = statsOf(p); return { p, st, v: metric(p, st) }; }).sort((a, b) => b.v - a.v || b.st.total - a.st.total);
-  rows.forEach(({ p, st, v }, k) => {
+  if (!alone) h += liveCard();
+  if (sala && liveData('feed')) h += feedSection(null, 25);
+  h += `<div class="gcard"><h3>Recebeu um link ou código?</h3><p>Se o link abriu no navegador em vez do app, copie e cole aqui. Também dá para digitar o código da sala.</p>
+    <div class="rform"><input id="gPaste" placeholder="Cole o link ou digite o código" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="act" data-act="paste">Abrir</button></div></div>`;
+  return h;
+}
+const metricLabel = () => (rankBy === 'semana' ? 'na semana' : 'itens');
+function ranked(ps, by) {
+  const keep = rankBy;
+  if (by) rankBy = by;
+  const rows = ps.map((p) => { const st = statsOf(p); return { p, st, v: metric(p, st) }; }).sort((a, b) => b.v - a.v || b.st.total - a.st.total || (a.p.me ? -1 : 1));
+  rankBy = keep;
+  return rows;
+}
+function rankingBlock(ps) {
+  const rows = ranked(ps);
+  const myK = rows.findIndex((r) => r.p.me);
+  let h = `<div class="rkhead"><h3>${icon('trophy')}Ranking da galera</h3></div>
+    <div class="chiprow scroll">${RANK_BY.map(([k, n]) => `<button class="chip" data-act="rank-by" data-k="${k}" aria-pressed="${k === rankBy}">${n}</button>`).join('')}</div>`;
+  // frase do "onde eu estou"
+  let you;
+  if (rows.length < 2) you = 'Só você por enquanto. Toque em <b>Chamar a galera</b> e mande o convite no grupo: quem entrar aparece aqui e o ranking se atualiza sozinho.';
+  else if (myK === 0) {
+    const gap = rows[0].v - rows[1].v;
+    you = gap > 0 ? `Você lidera! <b>${fmt(gap)}</b> à frente de ${esc(rows[1].p.nome)}.` : `Você está empatado em <b>1º</b> com ${esc(rows[1].p.nome)}.`;
+  } else {
+    const up = rows[myK - 1], gap = up.v - rows[myK].v + 1;
+    you = `Você está em <b>${myK + 1}º</b> de ${rows.length} · faltam <b>${fmt(gap)}</b> para passar ${esc(up.p.nome)}.`;
+  }
+  if (rows.length < 2) return `<div class="rkhead"><h3>${icon('trophy')}Ranking da galera</h3></div><div class="rkyou">${you}</div>`;
+  h += `<div class="rkyou">${you}</div>`;
+  // pódio: 2º, 1º, 3º
+  const top = rows.slice(0, 3);
+  const slot = (r, k) => !r ? '<div class="pod empty"></div>' : `<button class="pod p${k + 1}${r.p.me ? ' me' : ''}" data-act="profile" data-id="${esc(r.p.id)}">
+      <span class="crown">${k === 0 ? '👑' : k === 1 ? '🥈' : '🥉'}</span>${ava(r.p.nome, r.p.cor, r.p.me, r.p.e)}
+      <span class="nm">${esc(r.p.nome)}${r.p.me ? ' (você)' : ''}</span><span class="val">${fmt(r.v)}<small>${metricLabel()}</small></span>
+      ${r.p.d && rankBy !== 'semana' ? `<span class="today">+${fmt(r.p.d)} hoje</span>` : ''}<span class="blk">${k + 1}</span></button>`;
+  h += `<div class="podium">${slot(top[1], 1)}${slot(top[0], 0)}${slot(top[2], 2)}</div>`;
+  rows.slice(3).forEach(({ p, st, v }, j) => {
+    const k = j + 3;
     const sub = [titleOf(st.total), online(p) && !p.me ? '<span class="livedot on"></span>online' : p.me ? '' : p.live ? 'visto ' + ago(p.v || p.t) : 'atualizado ' + ago(p.t)].filter(Boolean).join(' · ');
-    h += `<button class="grow" data-act="profile" data-id="${esc(p.id)}"><span class="medal g${k + 1}">${k + 1}º</span>${ava(p.nome, p.cor, p.me, p.e)}
-      <span class="tx"><b>${esc(p.nome)}${p.me ? ' (você)' : ''}</b><span>${sub}</span></span>
-      <span class="num">${fmt(v)}<small>${rankBy === 'semana' ? 'na semana' : rankBy === 'total' ? fmt(p.w || 0) + ' na semana' : 'itens'}</small></span></button>`;
+    h += `<button class="grow${p.me ? ' meRow' : ''}" data-act="profile" data-id="${esc(p.id)}"><span class="medal">${k + 1}º</span>${ava(p.nome, p.cor, p.me, p.e)}
+      <span class="tx"><b>${esc(p.nome)}${p.me ? ' (você)' : ''}${p.d && rankBy !== 'semana' ? `<span class="today">+${fmt(p.d)} hoje</span>` : ''}</b><span>${sub}</span></span>
+      <span class="num">${fmt(v)}<small>${metricLabel()}</small></span></button>`;
   });
-  if (ps.length < 2) h += `<p class="gnote">Só você por enquanto. Mande seu progresso no grupo e peça para cada um mandar o dele${sala ? '' : ', ou ligue o ao vivo para o ranking se atualizar sozinho'}.</p>`;
-  if (sala && live.status === 'on') h += feedSection(null, 25);
-  h += `<div class="gcard"><h3>Recebeu um link?</h3><p>Se abriu no navegador em vez do app, copie o link e cole aqui.</p>
-    <div class="rform"><input id="gPaste" placeholder="Cole o link aqui" autocomplete="off" inputmode="url"><button class="act" data-act="paste">Abrir</button></div></div>`;
   return h;
 }
 function profileView(id) {
@@ -479,7 +514,7 @@ function profileView(id) {
     return `<div class="pbar"><div class="pl"><span style="color:${G.c}">${icon(G.icon)}</span><b>${esc(G.n)}</b><span>${fmt(n)} de ${fmt(tot)}</span></div><div class="pt"><i style="width:${Math.min(100, (100 * n) / tot).toFixed(1)}%;background:${G.c};box-shadow:0 0 8px ${G.c}"></i></div></div>`;
   }).join('');
   if (!p.me && p.s) h += `<div class="grp"><h3>Você e ${esc(p.nome)}</h3></div>${compareBlock(p, p.s)}`;
-  if (sala && live.status === 'on') h += feedSection(p.id, 12);
+  if (sala && liveData('feed')) h += feedSection(p.id, 12);
   if (!p.me && p.saved) h += `<div class="acts" style="margin-top:14px"><button class="act warn" data-act="friend-del" data-id="${esc(p.id)}">${icon('trash-2')}Tirar do ranking</button></div>`;
   return h;
 }
@@ -497,7 +532,8 @@ function feedRow(e) {
   else if (e.y === 'c') { const l = pinLink(e.i); if (!l) return ''; txt = `fez o desafio ${l} em <b>${fmtTime(+e.ms || 0)}</b>`; }
   else if (e.y === 'b') { const B = BADGES.find((x) => x.k === e.b); if (!B) return ''; txt = `ganhou a medalha <b>${esc(B.n)}</b>`; }
   else return '';
-  const r = e.r && typeof e.r === 'object' ? Object.keys(e.r).filter((k) => okId(k, 16)) : [];
+  const R = liveData('reac'), rx = R && R[e.key] && typeof R[e.key] === 'object' ? R[e.key] : {};
+  const r = Object.keys(rx).filter((k) => okId(k, 16) && rx[k]);
   const mine = r.includes(me.id);
   return `<div class="feed">${ava(e.nome, e.cor, e.de === me.id, e.e)}<div class="tx"><b>${esc(clampStr(e.nome, 24) || 'Amigo')}</b> ${txt}<small>${ago(+e.t || 0)}</small></div>
     <button class="fire${mine ? ' on' : ''}" data-act="react" data-ev="${esc(e.key)}" aria-label="Mandar fogo">🔥${r.length ? ' ' + r.length : ''}</button></div>`;
@@ -508,31 +544,20 @@ function feedSection(byId, limit) {
     (ev.length ? ev.map(feedRow).join('') : '<p class="gnote">Nada ainda. Quando alguém marcar um item, ganhar medalha ou fizer um desafio, aparece aqui.</p>');
 }
 function liveCard() {
-  if (inFrame) return '<div class="gcard"><h3>Social ao vivo</h3><p>O ranking ao vivo funciona no app do GitHub: <b>oveelhafps-bit.github.io/GTA6Map</b>.</p></div>';
-  if (sala) {
-    const lp = liveData('jogadores') || {};
-    const n = Object.keys(lp).length;
-    const on = players().filter((p) => p.live && online(p)).length + 1;
-    const st = live.status === 'on' ? `<span class="livedot on"></span>Ao vivo · ${fmt(on)} online · ${fmt(n)} na sala` : live.status === 'err' ? '<span class="livedot"></span>' + esc(live.err) : '<span class="livedot wait"></span>Conectando…';
-    return `<div class="gcard${live.status === 'on' ? ' hl' : ''}"><h3>Social ao vivo${sala.g ? ' · ' + esc(sala.g) : ''}</h3><p>${st}</p>
-      <div class="acts"><button class="act primary" data-act="sala-invite">${icon('share-2')}Chamar a galera</button>${live.status === 'err' ? `<button class="act" data-act="sala-retry">${icon('wifi')}Tentar de novo</button>` : ''}<button class="act warn" data-act="sala-leave">${icon('wifi-off')}Sair</button></div></div>`;
-  }
-  let h = `<div class="gcard"><h3>Ranking que se atualiza sozinho</h3><p>Hoje o ranking muda quando cada um manda o link do progresso. Ligando o ao vivo, ele atualiza na hora, mostra quem está online, as conquistas da galera e os recados nos pinos.</p>`;
-  if (!liveSetup) return h + `<div class="acts"><button class="act primary" data-act="live-setup">${icon('wifi')}Ligar o ao vivo</button></div></div>`;
-  h += `<p>Precisa de um banco grátis do Firebase, criado uma vez por alguém da galera. Leva uns 5 minutos.</p>
-    <ol class="gsteps">
-      <li>Abra <b>console.firebase.google.com</b> com uma conta Google e toque em <b>Criar projeto</b>. Pode desligar o Google Analytics.</li>
-      <li>No menu, abra <b>Realtime Database</b> e toque em <b>Criar banco de dados</b>. Escolha um local e o <b>modo bloqueado</b>.</li>
-      <li>Na aba <b>Regras</b>, apague tudo, cole as regras do botão abaixo e toque em <b>Publicar</b>.</li>
-      <li>Na aba <b>Dados</b>, copie o endereço que aparece em cima (termina em <b>firebaseio.com</b> ou <b>firebasedatabase.app</b>) e cole aqui.</li>
-    </ol>
-    <div class="acts"><button class="act" data-act="rules-copy">${icon('copy')}Copiar as regras</button></div>
-    <div class="fld"><label for="gDb">Endereço do banco</label><input id="gDb" placeholder="https://nome-default-rtdb.firebaseio.com" autocomplete="off" inputmode="url"></div>
-    <div class="fld"><label for="gGal">Nome da galera</label><input id="gGal" maxlength="30" value="${esc(me.galera)}" placeholder="Ex.: Os de Vice"></div>
-    <div class="acts"><button class="act primary" data-act="sala-create">${icon('wifi')}Criar e entrar</button></div>
-    <p class="gnote">Depois é só tocar em “Chamar a galera” e mandar o convite no grupo. O código é sorteado e só vai no convite.</p>`;
-  if (rulesShown) h += `<div class="fld"><label>Regras (copie tudo)</label><textarea readonly id="gRules" style="min-height:200px;font-family:ui-monospace,monospace;font-size:12px">${esc(RULES)}</textarea></div>`;
-  return h + '</div>';
+  if (inFrame) return '<div class="gcard"><h3>Sala da galera</h3><p>O ranking que se atualiza sozinho funciona no app do GitHub: <b>oveelhafps-bit.github.io/GTA6Map</b>.</p></div>';
+  if (!sala) return '';
+  const others = othersInRoom();
+  const on = players().filter((p) => !p.me && p.live && online(p)).length + 1;
+  const st = live.status === 'on' ? `<span class="livedot on"></span>Ao vivo · ${fmt(on)} online${others ? ` · ${fmt(others + 1)} na sala` : ''}`
+    : live.status === 'err' ? '<span class="livedot"></span>' + esc(live.err) : '<span class="livedot wait"></span>Conectando…';
+  let h = `<div class="gcard${others ? '' : ' hl'}" id="salaCard"><h3>${others ? 'Sala da galera' + (sala.g ? ' · ' + esc(sala.g) : '') : 'Chame a galera para o ranking'}</h3>`;
+  if (!others) h += '<p>Mande o convite no grupo. Quem tocar no link entra na sala e o ranking passa a se atualizar sozinho, na hora, para todo mundo. Sem conta e sem configurar nada.</p>';
+  h += `<p class="livest">${st}</p>
+    <div class="codebox"><span>Código da sala</span><b>${fmtCode(sala.code)}</b></div>
+    <div class="acts"><button class="act primary" data-act="sala-invite">${icon('share-2')}Chamar a galera</button><button class="act" data-act="code-copy">${icon('copy')}Copiar código</button>${live.status === 'err' ? `<button class="act" data-act="sala-retry">${icon('wifi')}Tentar de novo</button>` : ''}</div>
+    <div class="rform"><input id="gCode" placeholder="Recebeu um código? Digite aqui" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="act" data-act="code-join">Entrar</button></div>`;
+  if (others) h += `<div class="acts"><button class="act warn" data-act="sala-new">${icon('wifi-off')}Sair desta sala</button></div>`;
+  return h + '<p class="gnote">O código vai só no convite. O que passa pela sala (nick, avatar e progresso) vai cifrado com ele.</p></div>';
 }
 
 // ---------------------------------------------------------------- aba Caçadas e rota
@@ -802,31 +827,150 @@ document.addEventListener('leonida:found', (e) => {
   if (sheet.classList.contains('open') && gtab !== 'pinos' && gtab !== 'perfil' && !typing()) render();
 });
 
-// ---------------------------------------------------------------- aba Ao vivo (Firebase Realtime Database pela API REST)
-function okDb(u) {
-  if (typeof u !== 'string') return null;
-  const m = u.trim().match(/^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:firebaseio\.com|firebasedatabase\.app))\/?$/i);
-  if (m) return 'https://' + m[1].toLowerCase();
-  // só para testes no computador: um banco de mentira em localhost
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { const d = u.trim().match(/^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}\/?$/); if (d) return u.trim().replace(/\/+$/, ''); }
-  return null;
+// ---------------------------------------------------------------- ao vivo: servidores MQTT públicos, sem conta e sem configurar
+// A sala é só um código sorteado. Dele saem a chave (AES-GCM) e o endereço dos tópicos, então o servidor só
+// vê bytes cifrados. Cada coisa fica num tópico "retido" (o servidor guarda a última versão de cada um):
+// /jogadores/<id>, /pinos/<id>, /recados/<pino>/<msg>, /feed/<ev>, /reac/<ev>/<quem>.
+// Usa dois servidores ao mesmo tempo; o que chega dos dois é juntado pela data de cada coisa.
+const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+const COLLS = new Set(['jogadores', 'pinos', 'recados', 'feed', 'reac']);
+const okCode = (s) => (typeof s === 'string' && /^[a-z0-9]{8,40}$/.test(s) ? s : null);
+const fmtCode = (c) => String(c).toUpperCase().replace(/(.{4})(?=.)/g, '$1-');
+function readCode(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/#g=([A-Za-z0-9_-]+)/);
+  if (m) return { link: m[1] };
+  const c = t.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return c.length >= 8 && c.length <= 24 && okCode(c) ? { code: c } : null;
 }
-const RULES = `{
-  "rules": {
-    "salas": {
-      "$sala": {
-        ".read": "$sala.length >= 16",
-        ".write": "$sala.length >= 16",
-        "jogadores": { "$id": { ".validate": "newData.hasChildren(['nome', 't']) && newData.child('nome').isString() && newData.child('nome').val().length <= 24" } },
-        "pinos": { "$id": { ".validate": "newData.hasChildren(['nome', 'x', 'y']) && newData.child('x').isNumber() && newData.child('y').isNumber()" } },
-        "recados": { "$pino": { "$msg": { ".validate": "newData.hasChildren(['txt', 'nome', 't']) && newData.child('txt').isString() && newData.child('txt').val().length <= 200" } } },
-        "feed": { "$ev": { ".validate": "newData.hasChildren(['de', 't'])" } }
+const LOCAL_WS = /^ws:\/\/(localhost|127\.0\.0\.1):\d{2,5}\/mqtt$/;
+function brokerList() {
+  // só para testes no computador: servidores locais, quando a página também está em localhost
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+    const t = store.get('leonida:relay', null);
+    const list = (Array.isArray(t) ? t : [t]).filter((u) => typeof u === 'string' && LOCAL_WS.test(u));
+    if (list.length) return list;
+  }
+  return BROKERS;
+}
+const te = new TextEncoder(), td = new TextDecoder();
+async function roomKeys(code) {
+  const raw = await crypto.subtle.importKey('raw', te.encode(code), 'HKDF', false, ['deriveKey', 'deriveBits']);
+  const salt = te.encode('leonida-gta6map');
+  const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: te.encode('sala-v1-chave') }, raw, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info: te.encode('sala-v1-topico') }, raw, 96));
+  return { code, key, base: 'lgm1/' + Array.from(bits, (b) => b.toString(16).padStart(2, '0')).join('') };
+}
+async function seal(path, obj, key) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(path) }, key, te.encode(JSON.stringify(obj))));
+  const out = new Uint8Array(13 + ct.length);
+  out[0] = 1; out.set(iv, 1); out.set(ct, 13);
+  return out;
+}
+async function unseal(path, bytes, key) {
+  if (bytes.length < 29 || bytes[0] !== 1) return null;
+  try {
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(1, 13), additionalData: te.encode(path) }, key, bytes.subarray(13));
+    const o = JSON.parse(td.decode(pt));
+    return o && typeof o === 'object' ? o : null;
+  } catch (e) { return null; }
+}
+
+// cliente MQTT 3.1.1 mínimo sobre WebSocket (só QoS 0, que é o que a sala usa)
+function mqttStr(s) { const b = te.encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; }
+function mqttPacket(head, parts) {
+  let n = 0;
+  for (const p of parts) n += p.length;
+  const len = [];
+  let x = n;
+  do { let d = x % 128; x = Math.floor(x / 128); if (x > 0) d |= 128; len.push(d); } while (x > 0);
+  const out = new Uint8Array(1 + len.length + n);
+  out[0] = head; out.set(len, 1);
+  let o = 1 + len.length;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+function mqttConn(url, topic, onMsg, onState) {
+  const c = { url, up: false, ws: null, buf: new Uint8Array(0), retry: 0, timer: 0, ping: 0, last: 0, dead: false, fails: 0, box: new Map() };
+  const send = (u8) => { if (c.ws && c.ws.readyState === 1) { try { c.ws.send(u8); } catch (e) { /* caiu */ } } };
+  function later() {
+    if (c.dead) return;
+    clearTimeout(c.timer);
+    const ms = Math.min(60000, 1500 * 2 ** Math.min(c.retry++, 6)) * (0.75 + Math.random() * 0.5);
+    c.timer = setTimeout(open, ms);
+  }
+  function open() {
+    if (c.dead || c.ws) return;
+    clearTimeout(c.timer);
+    let ws;
+    try { ws = new WebSocket(url, ['mqtt']); } catch (e) { c.fails++; onState(); later(); return; }
+    ws.binaryType = 'arraybuffer';
+    c.ws = ws; c.buf = new Uint8Array(0);
+    ws.onopen = () => send(mqttPacket(0x10, [mqttStr('MQTT'), Uint8Array.of(4, 0x02, 0, 60), mqttStr('lgm' + rid(16))]));
+    ws.onmessage = (e) => {
+      if (!(e.data instanceof ArrayBuffer)) return;
+      const d = new Uint8Array(e.data);
+      const b = new Uint8Array(c.buf.length + d.length);
+      b.set(c.buf); b.set(d, c.buf.length);
+      let i = 0;
+      for (;;) {
+        if (b.length - i < 2) break;
+        let k = i + 1, len = 0, mul = 1, byte = 0, ok = true;
+        do { if (k >= b.length) { ok = false; break; } byte = b[k++]; len += (byte & 127) * mul; mul *= 128; } while ((byte & 128) && mul <= 2097152);
+        if (!ok || k + len > b.length) break;
+        handle(b[i], b.subarray(k, k + len));
+        i = k + len;
       }
+      c.buf = b.slice(i);
+    };
+    ws.onclose = () => {
+      if (c.ws === ws) c.ws = null;
+      clearInterval(c.ping); c.ping = 0;
+      if (!c.up) c.fails++;
+      c.up = false;
+      onState(c);
+      later();
+    };
+    ws.onerror = () => { try { ws.close(); } catch (e) { /* já fechou */ } };
+  }
+  function handle(h, p) {
+    c.last = Date.now();
+    const type = h >> 4;
+    if (type === 2) {                                   // CONNACK
+      if (p.length < 2 || p[1] !== 0) { try { c.ws.close(); } catch (e) { /* ignora */ } return; }
+      c.up = true; c.retry = 0; c.fails = 0;
+      send(mqttPacket(0x82, [Uint8Array.of(0, 1), mqttStr(topic + '/#'), Uint8Array.of(0)]));   // SUBSCRIBE
+      for (const [t, payload] of c.box) send(mqttPacket(0x31, [mqttStr(t), payload]));          // o que ficou na fila
+      c.box.clear();
+      clearInterval(c.ping);
+      c.ping = setInterval(() => {
+        if (Date.now() - c.last > 100000) { try { c.ws.close(); } catch (e) { /* ignora */ } return; }
+        send(Uint8Array.of(0xc0, 0));                   // PINGREQ
+      }, 30000);
+      onState(c);
+    } else if (type === 3) {                            // PUBLISH
+      if (p.length < 2) return;
+      const tl = (p[0] << 8) | p[1];
+      const qos = (h >> 1) & 3;
+      let o = 2 + tl;
+      if (qos) { if (qos === 1) send(Uint8Array.of(0x40, 2, p[o], p[o + 1])); o += 2; }
+      onMsg(td.decode(p.subarray(2, 2 + tl)), p.slice(o));
     }
   }
-}`;
-const live = { es: null, data: null, status: 'off', err: '' };
-const liveBase = () => sala.db + '/salas/' + sala.code;
+  // tudo o que a sala publica é retido; sem conexão, fica a última versão de cada tópico na fila
+  c.pub = (t, payload) => { if (c.up) send(mqttPacket(0x31, [mqttStr(t), payload])); else { c.box.delete(t); c.box.set(t, payload); } };
+  c.wake = () => { if (!c.ws && !c.dead) { c.retry = 0; open(); } };
+  c.close = () => {
+    c.dead = true; clearTimeout(c.timer); clearInterval(c.ping); c.up = false;
+    const ws = c.ws; c.ws = null;
+    if (ws) { try { if (ws.readyState === 1) ws.send(Uint8Array.of(0xe0, 0)); ws.close(); } catch (e) { /* ignora */ } }
+  };
+  open();
+  return c;
+}
+
+const live = { data: null, ts: {}, code: '', status: 'off', err: '', conns: [], key: null, base: '' };
 function liveData(key) { return live.data && live.data[key] && typeof live.data[key] === 'object' ? live.data[key] : null; }
 function setPath(parts, val) {
   if (!parts.length) { live.data = val && typeof val === 'object' ? val : {}; return; }
@@ -836,53 +980,107 @@ function setPath(parts, val) {
   const last = parts[parts.length - 1];
   if (val === null) delete o[last]; else o[last] = val;
 }
+// o que veio da sala fica guardado no aparelho: o ranking aparece mesmo antes de conectar
+const cacheKey = (code) => 'leonida:live:' + code;
+let cacheT = 0;
+function flushCache() {
+  clearTimeout(cacheT); cacheT = 0;
+  if (live.code && live.data && sala && sala.code === live.code) store.set(cacheKey(live.code), { d: live.data, ts: live.ts });
+}
+function saveCache() { if (!cacheT) cacheT = setTimeout(flushCache, 1500); }
+function loadCache() {
+  const c = sala ? store.get(cacheKey(sala.code), null) : null;
+  live.data = c && c.d && typeof c.d === 'object' ? c.d : {};
+  live.ts = c && c.ts && typeof c.ts === 'object' ? c.ts : {};
+  live.code = sala ? sala.code : '';
+}
+window.addEventListener('pagehide', flushCache);
 let liveRenderT = 0;
 const typing = () => { const a = document.activeElement; return a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); };
 function onLive() {
   clearTimeout(liveRenderT);
   liveRenderT = setTimeout(() => {
     A.requestDraw();
+    renderPill();
     if (sheet.classList.contains('open') && !typing() && (gtab === 'social' || (gtab === 'pinos' && !draft))) render();
     updateRecados();
   }, 150);
 }
-function liveStart() {
+const okPart = (s) => typeof s === 'string' && /^[a-z0-9-]{1,80}$/i.test(s);
+async function onRelayMsg(topic, payload) {
+  const key = live.key, base = live.base;
+  if (!key || !topic.startsWith(base + '/')) return;
+  const path = topic.slice(base.length);
+  const parts = path.split('/').slice(1);
+  if (parts.length < 2 || parts.length > 3 || !COLLS.has(parts[0]) || !parts.slice(1).every(okPart)) return;
+  if (!payload.length) {                                // alguém apagou (pino, saída da sala, feed antigo)
+    live.ts[path] = Date.now();
+    setPath(parts, null); saveCache(); onLive();
+    return;
+  }
+  const o = await unseal(path, payload, key);
+  if (!o || key !== live.key) return;
+  const t = +o.t || 0;
+  if ((live.ts[path] || 0) > t) return;                 // já temos uma versão mais nova
+  live.ts[path] = t;
+  setPath(parts, o.v === undefined ? null : o.v);
+  saveCache();
+  onLive();
+}
+function onRelayState() {
+  const conns = live.conns;
+  const prev = live.status;
+  if (conns.some((c) => c.up)) { live.status = 'on'; live.err = ''; }
+  else if (conns.length && conns.every((c) => c.fails >= 2)) { live.status = 'err'; live.err = 'Sem conexão com a sala agora. O app tenta de novo sozinho.'; }
+  else live.status = 'wait';
+  if (live.status === 'on' && prev !== 'on') { publishMe(); publishAllPins(); }
+  if (prev !== live.status) onLive();
+}
+let liveGen = 0;
+async function liveStart() {
   liveStop();
-  if (!sala || inFrame || typeof EventSource !== 'function') return;
+  if (!sala || inFrame) return;
+  const gen = liveGen;
+  loadCache();
+  if (typeof WebSocket !== 'function' || !(window.crypto && crypto.subtle)) {
+    live.status = 'err'; live.err = 'Este navegador não consegue entrar na sala. Atualize o navegador.'; onLive(); return;
+  }
   live.status = 'wait'; live.err = '';
-  let es;
-  try { es = new EventSource(liveBase() + '.json'); } catch (e) { live.status = 'err'; live.err = 'Não deu para conectar.'; return; }
-  live.es = es;
-  es.addEventListener('put', (e) => { try { const d = JSON.parse(e.data); setPath(String(d.path).split('/').filter(Boolean), d.data); live.status = 'on'; onLive(); } catch (err) { /* ignora */ } });
-  es.addEventListener('patch', (e) => {
-    try {
-      const d = JSON.parse(e.data), base = String(d.path).split('/').filter(Boolean);
-      for (const k in d.data || {}) setPath(base.concat(k.split('/').filter(Boolean)), d.data[k]);
-      onLive();
-    } catch (err) { /* ignora */ }
-  });
-  const denied = () => { live.status = 'err'; live.err = 'O banco recusou o acesso. Confira se as regras foram publicadas.'; liveStop(true); onLive(); };
-  es.addEventListener('cancel', denied);
-  es.addEventListener('auth_revoked', denied);
-  es.onerror = () => { if (live.status === 'on') { live.status = 'wait'; onLive(); } };
-  publishMe(); publishAllPins(); heartbeat(true);
+  let ks;
+  try { ks = await roomKeys(sala.code); } catch (e) { live.status = 'err'; live.err = 'Este navegador não consegue entrar na sala.'; onLive(); return; }
+  if (gen !== liveGen || !sala || ks.code !== sala.code) return;
+  live.key = ks.key; live.base = ks.base;
+  live.conns = brokerList().map((u) => mqttConn(u, ks.base, onRelayMsg, onRelayState));
+  heartbeat(true);
+  onLive();
 }
-function liveStop(keepStatus) {
-  if (live.es) { live.es.close(); live.es = null; }
+function liveStop() {
+  flushCache();
+  liveGen++;
+  for (const c of live.conns) c.close();
+  live.conns = []; live.key = null; live.base = '';
   heartbeat(false);
-  if (!keepStatus) { live.status = 'off'; live.data = null; }
+  live.status = 'off';
 }
-async function liveSend(path, val, method) {
-  if (!sala || inFrame) return false;
-  const m = method || (val === null ? 'DELETE' : 'PUT');
-  try {
-    const r = await fetch(liveBase() + path + '.json', { method: m, body: m === 'DELETE' ? undefined : JSON.stringify(val) });
-    if (!r.ok && live.status !== 'err') { live.status = 'err'; live.err = 'O banco recusou a gravação. Confira as regras.'; onLive(); }
-    return r.ok;
-  } catch (e) { return false; }
+function liveSend(path, val, method) {
+  if (!sala || inFrame || !live.key) return false;
+  if (method === 'PATCH' && val && typeof val === 'object') { for (const k in val) liveSend(path + '/' + k, val[k]); return true; }
+  const parts = path.split('/').slice(1);
+  if (parts.length < 2 || !COLLS.has(parts[0])) return false;
+  const topic = live.base + path, key = live.key, conns = live.conns;
+  const t = Date.now();
+  live.ts[path] = t;
+  saveCache();
+  if (val === null || method === 'DELETE') { for (const c of conns) c.pub(topic, new Uint8Array(0)); return true; }
+  seal(path, { v: val, t }, key).then((payload) => { if (live.key === key) for (const c of conns) c.pub(topic, payload); });
+  return true;
 }
-function publishMe() {
-  if (sala) liveSend('/jogadores/' + me.id, { nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: Date.now() });
+const myRecord = (away) => ({ nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), d: dayCount(), s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: away ? 0 : Date.now() });
+function publishMe(away) {
+  if (!sala || !live.key) return;
+  const r = myRecord(away);
+  setPath(['jogadores', me.id], r);
+  liveSend('/jogadores/' + me.id, r);
 }
 function pushFeed(ev) {
   if (!sala || inFrame) return;
@@ -895,29 +1093,63 @@ function pushFeed(ev) {
   const keys = f ? Object.keys(f) : [];
   if (keys.length > 150) {
     keys.sort((a, b) => (+(f[a] || {}).t || 0) - (+(f[b] || {}).t || 0));
-    const del = {};
-    for (const k of keys.slice(0, keys.length - 120)) { del[k] = null; delete f[k]; }
-    liveSend('/feed', del, 'PATCH');
+    const R = liveData('reac') || {};
+    for (const k of keys.slice(0, keys.length - 120)) {
+      delete f[k]; liveSend('/feed/' + k, null);
+      if (R[k] && typeof R[k] === 'object') { for (const who in R[k]) if (okPart(who)) liveSend('/reac/' + k + '/' + who, null); delete R[k]; }
+    }
   }
 }
 let beat = 0;
 function heartbeat(on) {
   clearInterval(beat); beat = 0;
   if (!on || !sala || inFrame) return;
-  beat = setInterval(() => { if (document.visibilityState === 'visible') liveSend('/jogadores/' + me.id + '/v', Date.now()); }, 60000);
+  beat = setInterval(() => { if (document.visibilityState === 'visible') publishMe(); }, 60000);
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && sala && live.status === 'on') liveSend('/jogadores/' + me.id + '/v', Date.now()); });
+document.addEventListener('visibilitychange', () => {
+  if (!sala || inFrame || !live.key) return;
+  if (document.visibilityState === 'visible') { for (const c of live.conns) c.wake(); publishMe(); }
+  else { publishMe(true); flushCache(); }
+});
+window.addEventListener('online', () => { for (const c of live.conns) c.wake(); });
 let pubT = 0;
-function publishMeSoon() { if (!sala) return; clearTimeout(pubT); pubT = setTimeout(publishMe, 1500); }
+function publishMeSoon() { if (!sala) return; clearTimeout(pubT); pubT = setTimeout(publishMe, 1200); }
 const pinPayload = (p) => ({ nome: p.nome, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, cor: p.cor, ic: p.ic, nota: p.nota || '', de: me.id, deNome: myName(), deCor: me.cor, t: Date.now() });
 function publishAllPins() { if (sala) for (const p of myPins) liveSend('/pinos/' + p.id, pinPayload(p)); }
-let rulesShown = false;
+function othersInRoom() { const lp = liveData('jogadores'); return lp ? Object.keys(lp).filter((id) => id !== me.id && okId(id, 16)).length : 0; }
+function ensureSala() {
+  if (inFrame) return;
+  if (sala && okCode(sala.code)) { if (sala.db) { delete sala.db; store.set('leonida:sala', sala); } return; }
+  sala = { code: rid(12), g: me.galera || '', auto: 1 };
+  store.set('leonida:sala', sala);
+}
 function joinSala(s) {
-  sala = { db: s.db, code: s.code, g: s.g || '' };
+  if (!okCode(s.code)) return;
+  if (sala && sala.code !== s.code) {
+    if (live.key) liveSend('/jogadores/' + me.id, null);                                  // sai da sala de antes
+    liveStop();
+    if (!othersInRoom()) store.set(cacheKey(sala.code), null);                            // sala vazia: nada para guardar
+  }
+  sala = { code: s.code, g: s.g || '', auto: 0 };
   if (s.g && !me.galera) { me.galera = s.g; saveMe(); applyGalera(); }
   store.set('leonida:sala', sala);
   liveStart();
   render();
+  renderPill();
+}
+// convite recebido (link ou código digitado): sozinho na sala, entra direto; com gente, pergunta antes
+function gotInvite(obj) {
+  if (inFrame) return;
+  if (sala && obj.code === sala.code) { pending = null; A.toast('Você já está nessa sala'); openGalera('social'); return; }
+  if (!othersInRoom()) {
+    pending = null; viewProfile = null;
+    joinSala(obj);
+    openGalera('social');
+    A.toast(`Você entrou na sala${obj.g ? ' da galera ' + obj.g : ' da galera'}! O ranking agora se atualiza sozinho.`);
+    return;
+  }
+  pending = obj; viewProfile = null;
+  openGalera('social');
 }
 
 // ---------------------------------------------------------------- recados no pino e o que a galera já achou
@@ -1062,7 +1294,7 @@ body.addEventListener('click', async (e) => {
     // amigos
     case 'share-progress': {
       const ids = [...A.found];
-      await share({ k: 'p', c: CHK, id: me.id, n: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, s: packSet(ids), q: ids.length, w: weekCount(), t: Date.now() },
+      await share({ k: 'p', c: CHK, id: me.id, n: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, s: packSet(ids), q: ids.length, w: weekCount(), d: dayCount(), t: Date.now() },
         `${myName()} já achou ${fmt(ids.length)} itens no mapa de GTA 6. Abre para comparar com o seu:`);
       break;
     }
@@ -1070,7 +1302,7 @@ body.addEventListener('click', async (e) => {
     case 'friend-save': {
       const p = pending;
       friends = friends.filter((f) => f.id !== p.id);
-      friends.push({ id: p.id, nome: p.n, cor: p.cor, e: p.e, f: p.f, ch: p.ch, s: p.s, q: p.q, w: p.w, t: p.t });
+      friends.push({ id: p.id, nome: p.n, cor: p.cor, e: p.e, f: p.f, ch: p.ch, s: p.s, q: p.q, w: p.w, d: p.d, t: p.t });
       saveFriends(); pending = null; viewProfile = p.id;
       A.toast(`${p.n} está no ranking`);
       render(); break;
@@ -1085,13 +1317,12 @@ body.addEventListener('click', async (e) => {
     case 'profile-back': viewProfile = null; render(); break;
     case 'rank-by': rankBy = b.dataset.k; render(); break;
     case 'go-perfil': gtab = 'perfil'; viewProfile = null; render(); body.scrollTop = 0; break;
-    case 'live-setup': liveSetup = true; render(); break;
     case 'react': {
       const k = b.dataset.ev, f = liveData('feed'), ev = f && f[k];
       if (!ev || !okId(k, 30)) break;
-      const mine = ev.r && ev.r[me.id];
-      setPath(['feed', k, 'r', me.id], mine ? null : 1);
-      liveSend('/feed/' + k + '/r/' + me.id, mine ? null : 1);
+      const R = liveData('reac'), mine = !!(R && R[k] && R[k][me.id]);
+      setPath(['reac', k, me.id], mine ? null : 1);
+      liveSend('/reac/' + k + '/' + me.id, mine ? null : 1);
       render(); break;
     }
     case 'me-emoji': me.emoji = okEmoji(b.dataset.e); saveMe(); publishMeSoon(); render(); break;
@@ -1201,25 +1432,32 @@ body.addEventListener('click', async (e) => {
       break;
     }
     // ao vivo
-    case 'rules-copy':
-      try { await navigator.clipboard.writeText(RULES); A.toast('Regras copiadas. Cole na aba Regras do Firebase.'); } catch (err) { rulesShown = true; render(); }
-      break;
-    case 'sala-create': {
-      const db = okDb(($('gDb') || {}).value);
-      if (!db) { A.toast('Esse endereço não parece do Firebase. Ele termina em firebaseio.com ou firebasedatabase.app.'); break; }
-      const g = clampStr(($('gGal') || {}).value, 30);
-      if (g) { me.galera = g; saveMe(); applyGalera(); }
-      liveSetup = false;
-      joinSala({ db, code: rid(20), g: me.galera });
+    case 'sala-join': { const p = pending; pending = null; if (p && p.k === 's') { joinSala(p); A.toast(`Você entrou na sala${p.g ? ' da galera ' + p.g : ''}!`); } break; }
+    case 'sala-invite': {
+      if (sala.auto) { sala.auto = 0; store.set('leonida:sala', sala); }
+      const g = sala.g || me.galera;
+      await share({ k: 's', code: sala.code, g, de: myName() }, `Bora pro ranking${g ? ' da galera ' + g : ''} no mapa de GTA 6! Toque no link para entrar (ou use o código ${fmtCode(sala.code)}):`);
       break;
     }
-    case 'sala-join': { const p = pending; pending = null; joinSala(p); break; }
-    case 'sala-invite': await share({ k: 's', db: sala.db, code: sala.code, g: sala.g || me.galera, de: myName() }, `Entra na sala da galera${sala.g ? ' ' + sala.g : ''} no mapa de GTA 6:`); break;
-    case 'sala-retry': liveStart(); render(); break;
-    case 'sala-leave': {
+    case 'code-copy':
+      try { await navigator.clipboard.writeText(fmtCode(sala.code)); A.toast('Código copiado'); } catch (err) { A.toast('Código da sala: ' + fmtCode(sala.code)); }
+      break;
+    case 'code-join': {
+      const r = readCode(($('gCode') || {}).value);
+      if (!r) { A.toast('Esse código não parece certo. Ele tem 12 letras e números.'); break; }
+      if (r.link) importPayload(r.link); else gotInvite({ k: 's', code: r.code, g: '', de: '' });
+      break;
+    }
+    case 'sala-retry': for (const c of live.conns) c.wake(); render(); break;
+    case 'sala-new': {
       if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.innerHTML = icon('wifi-off') + 'Toque de novo para sair'; break; }
       liveSend('/jogadores/' + me.id, null);
-      liveStop(); sala = null; store.set('leonida:sala', null); A.requestDraw(); render(); break;
+      const old = sala.code;
+      liveStop(); store.set(cacheKey(old), null);
+      sala = null; live.data = {}; live.ts = {}; live.code = '';
+      ensureSala(); liveStart(); A.requestDraw(); renderPill(); render();
+      A.toast('Você saiu da sala. Já tem uma sala nova só sua.');
+      break;
     }
     // perfil
     case 'me-cor': me.cor = okColor(b.dataset.c); saveMe(); publishMeSoon(); A.requestDraw(); render(); break;
@@ -1341,13 +1579,45 @@ A.addLayer({
   },
 });
 
+// ---------------------------------------------------------------- ranking sempre à vista no mapa
+const pill = document.createElement('button');
+pill.id = 'rankPill';
+pill.setAttribute('aria-label', 'Ranking da galera');
+document.body.appendChild(pill);
+pill.onclick = () => { viewProfile = null; rankBy = 'total'; openGalera('social'); body.scrollTop = 0; };
+let pillT = 0;
+function renderPill() {
+  clearTimeout(pillT);
+  pillT = setTimeout(() => {
+    if (!A.ready || !GIDX) return;
+    const rows = ranked(players(), 'total');
+    if (rows.length < 2) {
+      pill.className = 'solo';
+      pill.innerHTML = `<span class="tro">${icon('trophy')}</span><span class="cta"><b>Ranking da galera</b><small>Toque para chamar os amigos</small></span>`;
+      return;
+    }
+    pill.className = '';
+    const myK = rows.findIndex((r) => r.p.me);
+    const ent = (r, k) => `<span class="pe${r.p.me ? ' me' : ''}">${k === 0 ? '<span class="cr">👑</span>' : ''}${ava(r.p.nome, r.p.cor, r.p.me, r.p.e)}<b>${fmt(r.v)}</b></span>`;
+    let h = `<span class="tro">${icon('trophy')}</span>`;
+    if (myK <= 2) h += rows.slice(0, 3).map(ent).join('');
+    else h += rows.slice(0, 2).map(ent).join('') + `<span class="sep">${myK + 1}º</span>` + ent(rows[myK], myK);
+    pill.innerHTML = h;
+    pill.setAttribute('aria-label', `Ranking da galera: você está em ${myK + 1}º de ${rows.length}`);
+  }, 60);
+}
+document.addEventListener('leonida:found', renderPill);
+setInterval(renderPill, 60000);
+
 // ---------------------------------------------------------------- início
 function boot() {
   buildOrder();
   buildGroups();
   checkBadges(false);
-  handleHash();
+  renderPill();
+  ensureSala();
   if (sala) liveStart();
+  handleHash();
   A.requestDraw();
 }
 if (A.ready) boot(); else document.addEventListener('leonida:ready', boot, { once: true });

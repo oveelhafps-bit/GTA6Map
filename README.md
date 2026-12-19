@@ -13,7 +13,14 @@ mais procurados.
 - **iPhone (Safari):** abra o link, toque em **Compartilhar** e em **Adicionar à Tela de Início**.
 
 Depois, em **Camadas → Opções**, dá para baixar o mapa todo (13 MB) e usar sem internet.
-O progresso (o que você marcou como encontrado) fica salvo só no aparelho.
+O progresso (o que você marcou como encontrado) fica salvo no aparelho.
+
+## Ranking da galera
+
+O troféu no canto do mapa mostra o top 3 da galera. Em **Social → Chamar a galera**, mande o convite no grupo:
+quem tocar no link (ou digitar o código da sala) entra, e o ranking passa a se atualizar sozinho para todo mundo.
+Não precisa de conta. A sala usa os servidores MQTT públicos da EMQX e da HiveMQ, e tudo vai cifrado com o código
+da sala (só nick, avatar, frase e progresso).
 
 ## Créditos
 
