@@ -557,7 +557,8 @@ function liveCard() {
     <div class="acts"><button class="act primary" data-act="sala-invite">${icon('share-2')}Chamar a galera</button><button class="act" data-act="code-copy">${icon('copy')}Copiar código</button>${live.status === 'err' ? `<button class="act" data-act="sala-retry">${icon('wifi')}Tentar de novo</button>` : ''}</div>
     <div class="rform"><input id="gCode" placeholder="Recebeu um código? Digite aqui" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="act" data-act="code-join">Entrar</button></div>`;
   if (others) h += `<div class="acts"><button class="act warn" data-act="sala-new">${icon('wifi-off')}Sair desta sala</button></div>`;
-  return h + '<p class="gnote">O código vai só no convite. O que passa pela sala (nick, avatar e progresso) vai cifrado com ele.</p></div>';
+  const srv = live.conns.map((c) => `${brokerName(c.url)} ${c.up ? '✓' : '…'}`).join(' · ');
+  return h + `<p class="gnote">O código vai só no convite. O que passa pela sala (nick, avatar e progresso) vai cifrado com ele.${srv ? ' Servidores: ' + srv + '.' : ''}</p></div>`;
 }
 
 // ---------------------------------------------------------------- aba Caçadas e rota
@@ -831,8 +832,10 @@ document.addEventListener('leonida:found', (e) => {
 // A sala é só um código sorteado. Dele saem a chave (AES-GCM) e o endereço dos tópicos, então o servidor só
 // vê bytes cifrados. Cada coisa fica num tópico "retido" (o servidor guarda a última versão de cada um):
 // /jogadores/<id>, /pinos/<id>, /recados/<pino>/<msg>, /feed/<ev>, /reac/<ev>/<quem>.
-// Usa dois servidores ao mesmo tempo; o que chega dos dois é juntado pela data de cada coisa.
-const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+// Usa vários servidores ao mesmo tempo; o que chega de cada um é juntado pela data de cada coisa.
+// três servidores públicos ao mesmo tempo; o da Eclipse usa a porta 443, que passa até em rede que bloqueia portas
+const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt'];
+const brokerName = (u) => (/emqx/.test(u) ? 'EMQX' : /hivemq/.test(u) ? 'HiveMQ' : /eclipse/.test(u) ? 'Eclipse' : 'local');
 const COLLS = new Set(['jogadores', 'pinos', 'recados', 'feed', 'reac']);
 const okCode = (s) => (typeof s === 'string' && /^[a-z0-9]{8,40}$/.test(s) ? s : null);
 const fmtCode = (c) => String(c).toUpperCase().replace(/(.{4})(?=.)/g, '$1-');
@@ -1034,7 +1037,7 @@ function onRelayState() {
   else if (conns.length && conns.every((c) => c.fails >= 2)) { live.status = 'err'; live.err = 'Sem conexão com a sala agora. O app tenta de novo sozinho.'; }
   else live.status = 'wait';
   if (live.status === 'on' && prev !== 'on') { publishMe(); publishAllPins(); }
-  if (prev !== live.status) onLive();
+  onLive();
 }
 let liveGen = 0;
 async function liveStart() {
