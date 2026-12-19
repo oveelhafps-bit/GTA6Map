@@ -350,7 +350,7 @@ async function buildSprites() {
 }
 
 // ---------------------------------------------------------------- visibilidade e agrupamento
-let mask = null, maskLabel = '';
+let mask = null, maskLabel = '', maskInfo = '';
 function computeVis() {
   for (let i = 0; i < N; i++) {
     let v;
@@ -441,7 +441,7 @@ function labelSprite(L, st) {
   return sp;
 }
 function drawLabels(obst) {
-  if (!prefs.labels) return;
+  if (!prefs.labels || API.noLabels) return;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const placed = obst.slice();
   const free = (r) => { for (const p of placed) if (r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1]) return false; return true; };
@@ -1134,7 +1134,7 @@ $('chips').addEventListener('click', (e) => {
   const ch = chipById(b.dataset.id);
   if (ch.id === 'rank') { openRank(); return; }
   if (ch.id === 'galera') { if (typeof API.openGalera === 'function') API.openGalera(); return; }
-  if (mask) { mask = null; maskLabel = ''; document.dispatchEvent(new CustomEvent('leonida:mask', { detail: null })); }
+  if (mask) { mask = null; maskLabel = ''; maskInfo = ''; document.dispatchEvent(new CustomEvent('leonida:mask', { detail: null })); }
   const set = chipSet(ch);
   if (tagFilter && ch.id === tagOf(tagFilter).parent) { tagFilter = 0; enabled = set; }
   else if (!tagFilter && sameSet(set, enabled) && ch.id !== 'all') enabled = chipSet(CHIPS[0]);
@@ -1410,7 +1410,7 @@ document.addEventListener('keydown', (e) => {
 let toastT = 0, toastImp = 0;
 const toastQ = [];
 // avisos importantes (corrida, campeão, meta, medalha) não são atropelados: o próximo espera a vez
-const IMPORTANT = /^(🏁|🏆|👑|🥇|🥈|🥉|Medalha nova)/;
+const IMPORTANT = /^(🏁|🏆|👑|🥇|🥈|🥉|🔥|🎯|🏅|⚔️|📸|🧠|Medalha nova)/;
 function hideToast() { clearTimeout(toastT); toastQ.length = 0; toastImp = 0; $('toast').classList.remove('show'); }
 function toast(msg) {
   if (performance.now() < toastImp) { if (!toastQ.includes(msg) && toastQ.length < 3) toastQ.push(msg); return; }
@@ -1429,7 +1429,7 @@ function updateInfo() {
   if (!N) return;
   const n = visibleCount();
   const tg = tagFilter && !mask ? tagOf(tagFilter) : null;
-  $('infoMain').textContent = mask ? `${maskLabel}: ${fmt(n)} no mapa` : tg ? `${fmt(n)} ${n === 1 ? tg.one.toLowerCase() : tg.n.toLowerCase()} no mapa` : `${fmt(n)} ${n === 1 ? 'local' : 'locais'} no mapa`;
+  $('infoMain').textContent = mask ? maskInfo || `${maskLabel}: ${fmt(n)} no mapa` : tg ? `${fmt(n)} ${n === 1 ? tg.one.toLowerCase() : tg.n.toLowerCase()} no mapa` : `${fmt(n)} ${n === 1 ? 'local' : 'locais'} no mapa`;
   if (!statCache) statCache = allStats();
   const [f, t] = progress();
   const hint = typeof window.__installHint === 'function' ? window.__installHint() : '';
@@ -1545,13 +1545,13 @@ async function start(hot) {
   }
 }
 // ---------------------------------------------------------------- API para o módulo da galera
-function setMask(m, label) {
-  mask = m; maskLabel = label || '';
+function setMask(m, label, info) {
+  mask = m; maskLabel = label || ''; maskInfo = info || '';
   computeVis(); renderChips();
   document.dispatchEvent(new CustomEvent('leonida:mask', { detail: { label: maskLabel } }));
 }
 function clearMask(quiet) {
-  mask = null; maskLabel = '';
+  mask = null; maskLabel = ''; maskInfo = '';
   if (!quiet) { computeVis(); renderChips(); }
   document.dispatchEvent(new CustomEvent('leonida:mask', { detail: null }));
 }
@@ -1583,9 +1583,10 @@ const API = window.LEONIDA = {
   select(i, opt) { reveal(i); select(i, Object.assign({ fly: 'zoom' }, opt)); },
   refreshPin() { if (sel >= 0) select(sel, { keepScroll: true, keepPulse: true }); },
   closePin, closeOthers, syncSheetClass, setMask, clearMask, setFoundMany,
+  fitAll() { const v = fitView(); flyTo(v.cx, v.cy, v.s, 700); },
   addLayer(ly) { LAYERS.push(ly); requestDraw(); },
   addSheet(name, el, close) { EXTRA_SHEETS.push({ name, el, close }); },
-  tapMode: null, cancelTapMode: null, onLongPress: null, onPinSheet: null, openGalera: null,
+  tapMode: null, cancelTapMode: null, onLongPress: null, onPinSheet: null, openGalera: null, noLabels: false,
 };
 
 const hot = window.claude && window.claude.hot;

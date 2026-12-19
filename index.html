@@ -497,6 +497,100 @@ body.sheet-open #rankPill{opacity:0;pointer-events:none}
 #modeBar.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #modeBar span{font-weight:650;font-size:14.5px}
 #modeBar button{height:38px;border:0;border-radius:12px;padding:0 12px;background:var(--panel2);color:var(--ink);font-weight:650;cursor:pointer}
+/* jogos: adivinha onde é e quiz */
+.geoshot{position:relative;display:block;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#140823;margin:8px 0}
+.geoshot img{width:100%;height:100%;object-fit:cover;display:block}
+.geoshot .geobad{display:none;position:absolute;inset:0;place-items:center;color:var(--mute);font-size:14px;text-align:center;padding:0 20px}
+.geoshot.bad .geobad{display:grid}
+.geohint{color:var(--yellow)!important}
+.geohint b{color:#fff}
+.act.geoskip{height:42px;font-size:13.5px;color:var(--mute)}
+.geoemo{font-size:24px;letter-spacing:3px;margin:4px 0 8px}
+#geoPeek{position:fixed;left:12px;top:calc(env(safe-area-inset-top,0px) + 132px);z-index:8;display:block;width:min(44vw,230px);padding:0;border:0;border-radius:14px;overflow:hidden;background:#140823;box-shadow:var(--sh),0 0 0 2px rgba(255,210,63,.7);opacity:0;transform:translateY(-8px) scale(.96);pointer-events:none;transition:opacity .2s,transform .25s cubic-bezier(.2,1.2,.4,1),width .3s cubic-bezier(.2,1,.3,1)}
+#geoPeek.show{opacity:1;transform:none;pointer-events:auto}
+#geoPeek.big{width:calc(100vw - 24px)}
+#geoPeek .shotbox{display:block;aspect-ratio:16/9}
+#geoPeek img{width:100%;height:100%;object-fit:cover;display:block}
+#geoPeek small{position:absolute;left:8px;bottom:6px;font-size:11.5px;font-weight:650;color:#fff;text-shadow:0 1px 3px #000}
+#geoBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);z-index:9;transform:translate(-50%,20px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:12px;width:min(92vw,460px);padding:10px 10px 10px 16px;border-radius:18px;background:var(--panel);box-shadow:var(--sh),0 0 24px rgba(255,210,63,.25);transition:opacity .2s,transform .3s cubic-bezier(.2,1.2,.4,1)}
+#geoBar.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#geoBar span{flex:1;min-width:0;font-size:15px;line-height:1.3}
+#geoBar small{display:block;color:var(--mute);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#geoBar .act{flex:none;height:44px}
+.qmeta{font-size:13px!important}
+.qbar{height:6px;border-radius:6px;background:var(--panel2);overflow:hidden;margin:6px 0 10px}
+.qbar i{display:block;height:100%;width:100%;transform-origin:left;background:linear-gradient(90deg,#2dffb4,#ffd23f 60%,#ff2a6d);animation:qtime linear forwards}
+@keyframes qtime{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.gcard .qtext{font-size:17px;line-height:1.4;color:var(--ink);margin:4px 0 12px}
+.qopts{display:grid;gap:8px}
+.qopt{min-height:50px;padding:10px 14px;border:0;border-radius:14px;background:var(--panel2);color:var(--ink);font:650 15px/1.3 Archivo,system-ui,sans-serif;text-align:left;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);transition:transform .12s,background .2s,opacity .2s}
+.qopt:active{transform:scale(.98)}
+.qopt.right{background:rgba(45,255,180,.2);box-shadow:inset 0 0 0 2px var(--mint)}
+.qopt.wrong{background:rgba(255,42,109,.2);box-shadow:inset 0 0 0 2px var(--pink)}
+.qopt.dim{opacity:.45}
+.gcard .qfb{font-weight:700;margin-top:10px}
+.gcard .qfb.ok{color:var(--mint)}
+.gcard .qfb.no{color:#ff8aa8}
+.gcard.quiz.hl{background:linear-gradient(135deg,rgba(177,76,255,.14),rgba(34,230,255,.08));box-shadow:inset 0 0 0 1px rgba(177,76,255,.55),0 0 22px rgba(177,76,255,.18)}
+.gcard.geo h3>svg,.gcard.quiz h3>svg{color:var(--cyan);filter:drop-shadow(0 0 6px rgba(34,230,255,.5))}
+/* missões, territórios, sequência */
+.misrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.misrow:last-of-type{border-bottom:0}
+.mck{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:400 15px/1 var(--disp);background:var(--panel2);color:var(--mute)}
+.misrow.done .mck{background:var(--mint);color:#12061f;box-shadow:0 0 12px rgba(45,255,180,.6)}
+.mck svg{width:18px;height:18px}
+.misrow .tx{flex:1;min-width:0}
+.misrow .tx b{display:block;font-weight:650;font-size:14.5px;line-height:1.3}
+.misrow .pt{height:6px;border-radius:6px;background:var(--panel2);overflow:hidden;margin-top:6px}
+.misrow .pt i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#ffd23f,#ff8c42)}
+.misrow.done .pt i{background:linear-gradient(90deg,#2dffb4,#22e6ff)}
+.misrow .num{flex:none;font:400 16px/1 var(--disp)}
+.mwho{display:flex;align-items:center;gap:4px;margin-top:6px}
+.mwho .ava{width:22px;height:22px;font-size:11px}
+.mwho em{font-style:normal;font-size:12px;color:var(--mute);margin-left:4px}
+.terrtop{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.tchip{display:flex;align-items:center;gap:6px;padding:4px 12px 4px 4px;border-radius:999px;background:rgba(255,255,255,.06)}
+.tchip .ava{width:28px;height:28px;font-size:13px}
+.tchip b{font:400 17px/1 var(--disp)}
+.tchip small{font-size:12px;color:var(--mute)}
+.tchip.me{box-shadow:inset 0 0 0 1px var(--cyan)}
+.ava.none{background:var(--panel2);color:var(--mute);box-shadow:none}
+.stk{display:inline-block;margin-left:6px;font:700 12px/1 Archivo,system-ui,sans-serif;padding:3px 6px;border-radius:999px;background:rgba(255,140,66,.18);color:#ffb37a;vertical-align:2px}
+.galstrip .cardbtn{justify-self:start;display:flex;align-items:center;gap:6px}
+.galstrip .cardbtn svg{width:16px;height:16px}
+.gcard.adopt{margin-top:14px}
+/* estatísticas */
+.gcard .stread{font-size:13.5px;margin:2px 0 4px}
+.stchart{width:100%;height:auto;display:block;margin:4px 0 8px;overflow:visible}
+.stchart path{fill:#10a9c8}
+.stchart path.today{fill:#ff2a6d}
+.stchart .grid,.stchart .axis{stroke:rgba(255,255,255,.12);stroke-width:1px;vector-effect:non-scaling-stroke}
+.stchart .axis{stroke:rgba(255,255,255,.24)}
+.stchart text{font:600 7.5px Archivo,system-ui,sans-serif;fill:var(--mute)}
+.stchart .cap{fill:var(--ink);text-anchor:middle;font-weight:700}
+.stchart .tick{text-anchor:start}
+body.tapmode #rankPill,body.geobar #rankPill{opacity:0;pointer-events:none}
+.stchart .xl{text-anchor:middle}
+.stchart .xl.s{text-anchor:start}
+.stchart .xl.e{text-anchor:end}
+.stchart .xl.hoje{fill:var(--ink)}
+.stchart .hit{fill:transparent;cursor:pointer;outline:none}
+.stchart .hit.on,.stchart .hit:focus{fill:rgba(255,255,255,.07)}
+.sttable summary{cursor:pointer;font-weight:650;font-size:14px;color:var(--cyan);margin-top:6px}
+.sttable table{width:100%;border-collapse:collapse;margin-top:6px;font-size:13.5px;font-variant-numeric:tabular-nums}
+.sttable td,.sttable th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:left;color:var(--ink)}
+.sttable th{color:var(--mute);font-weight:600}
+.sttable td:last-child,.sttable th:last-child{text-align:right}
+.fld select{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#0f0720;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px 36px 10px 12px;outline:none;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(135deg,var(--mute) 50%,transparent 50%);background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%;background-size:6px 6px;background-repeat:no-repeat}
+.fld select:focus{border-color:var(--pink);box-shadow:0 0 0 2px rgba(255,42,109,.3)}
+/* cartão para o grupo */
+#cardView{position:fixed;inset:0;z-index:40;display:none;place-items:center;background:rgba(6,2,16,.84);padding:20px}
+#cardView.show{display:grid}
+#cardView .cvbox{width:min(92vw,420px);text-align:center}
+#cardView img{width:100%;max-height:70vh;object-fit:contain;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+#cardView p{color:var(--mute);font-size:14px;margin:12px 0}
+#cardView .acts{display:flex;justify-content:center;gap:8px}
+
 /* mapa de calor, sem spoiler, perdíveis, garagem */
 #heatBtn[aria-pressed=true]{color:#12061f;background:linear-gradient(160deg,#ffd23f,#ff8c42 55%,#ff2a6d);box-shadow:var(--sh),0 0 18px rgba(255,140,66,.7)}
 .tag.miss{border-color:#ff8c42;color:#ffb37a;box-shadow:0 0 10px rgba(255,140,66,.25)}
