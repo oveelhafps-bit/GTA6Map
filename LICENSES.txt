@@ -1,0 +1,56 @@
+Mapa GTA 6 — mapa interativo de fã (não oficial)
+====================================================
+
+Projeto de fã. Sem vínculo com a Rockstar Games ou a Take-Two Interactive.
+Grand Theft Auto, Leonida, Vice City e os nomes do jogo pertencem aos seus donos.
+
+Locais, descrições e traduções para pt-BR
+-----------------------------------------
+"Map data from Open GTA 6 Map (fbritoferreira), CC BY 4.0"
+https://github.com/fbritoferreira/gta6
+Licença: Creative Commons Attribution 4.0 International — https://creativecommons.org/licenses/by/4.0/
+Alterações feitas aqui: categorias reorganizadas, descrições divididas em fatos, lugares mesclados aos
+locais repetidos, coordenadas convertidas para metros do jogo, textos de operações de gangue reduzidos aos fatos.
+
+Mapa base (tiles)
+-----------------
+Desenhado por este app a partir dos geodados "gtageolib" (máscara de terra, relevo, prédios, estradas):
+"GTA VI Landmarks Data / Map data (CC BY 4.0) — gtadb.org and all contributors"
+https://github.com/rolux/gtageolib — https://map.gtadb.org
+Licença: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+Alterações: renderização própria em estilo neon noturno (cores, brilho da costa e das estradas,
+sombreamento do relevo, luzes da cidade).
+
+Missões e melhorias permanentes
+-------------------------------
+Resumos próprios, em português, de:
+https://conquestcapped.com/guides/gta-6/strangers-and-freaks/
+https://conquestcapped.com/guides/gta-6/easter-eggs/
+https://meowdb.com/gta6/stat-boosts
+
+Rankings "Mais procurados", carros blindados e armas com silenciador
+--------------------------------------------------------------------
+Resumos próprios, em português, da opinião destes guias (posições e números podem mudar com atualizações):
+BeatCop Game: https://beatcopgame.com/best-standout-vehicles-in-gta-6-you-must-get-now/
+ConquestCapped: https://conquestcapped.com/guides/de/gta-6/best-weapons/
+Mobalytics: https://mobalytics.gg/gamebase/guides/grand-theft-auto-6-best-unique-weapons-overview
+Dexerto: https://www.dexerto.com/wikis/gta-6/best-weapons/
+FandomWire: https://fandomwire.com/best-silenced-weapons-gta-6-ranked/
+KeenGamer: https://www.keengamer.com/articles/guides/gta-6-all-bulletproof-car-locations-and-how-to-get-them/
+
+Ilustrações dos itens
+---------------------
+Desenhos genéricos feitos por este app (silhuetas por tipo de item sobre um pôr do sol neon).
+Não são imagens do jogo. As fotos reais ficam nas páginas do Open GTA 6 Map, abertas pelo botão "Ver foto real".
+
+Fontes tipográficas
+-------------------
+Archivo, Righteous e Yellowtail, carregadas do Google Fonts (SIL Open Font License).
+
+Ícones
+------
+Lucide — https://lucide.dev — ISC License
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT).
+All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee
+is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.

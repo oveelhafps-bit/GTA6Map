@@ -1,0 +1,38 @@
+{
+  "name": "Leonida: mapa de fã do GTA 6",
+  "short_name": "Mapa GTA 6",
+  "description": "Mapa interativo de fã do GTA 6: carros raros, blindados e tunados, armas lendárias, relógios, missões e colecionáveis de Leonida, em visual neon de Vice City. Funciona sem internet.",
+  "lang": "pt-BR",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d0820",
+  "theme_color": "#0d0820",
+  "categories": [
+    "games",
+    "entertainment",
+    "navigation"
+  ],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
