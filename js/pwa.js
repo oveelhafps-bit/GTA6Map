@@ -73,7 +73,18 @@
     if (reg.active) reg.active.postMessage({ type: 'offline-status' });
     paint();
   }).catch(() => { /* sem service worker: o site funciona normalmente, só sem modo offline */ });
-  navigator.serviceWorker.addEventListener('controllerchange', paint);
+  // quando uma versão nova do site assume, oferece recarregar (na primeira visita não aparece)
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    paint();
+    if (!hadController || document.getElementById('leonidaUpd')) return;
+    const b = document.createElement('button');
+    b.id = 'leonidaUpd';
+    b.textContent = 'Versão nova do mapa: toque para atualizar';
+    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 86px);z-index:25;border:0;border-radius:14px;padding:12px 18px;font:650 14.5px Archivo,system-ui,sans-serif;color:#fff;background:linear-gradient(100deg,#ff8c42,#ff2a6d 55%,#c13bff);box-shadow:0 0 22px rgba(255,42,109,.55);cursor:pointer;max-width:92vw';
+    b.onclick = () => location.reload();
+    document.body.appendChild(b);
+  });
   navigator.serviceWorker.addEventListener('message', (e) => {
     const d = e.data || {};
     if (d.type === 'offline-progress') {
