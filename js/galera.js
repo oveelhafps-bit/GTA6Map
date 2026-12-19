@@ -153,6 +153,7 @@ const BADGES = [
   { k: 'mis1', n: 'Missão cumprida', d: 'As 3 missões de uma semana', icon: 'target', test: (c, p) => (p.mwn || 0) >= 1 },
   { k: 'geo1', n: 'Olho de águia', d: 'Foto a menos de 200 m', icon: 'camera', test: (c, p) => p.gb > 0 && p.gb <= 200 },
   { k: 'quiz1', n: 'Sabichão', d: 'Quiz com tudo certo', icon: 'brain', test: (c, p) => (p.qz || 0) >= 1 },
+  { k: 'mem1', n: 'Memória de elefante', d: 'Jogo da memória em até 13 jogadas', icon: 'layout-grid', test: (c, p) => p.mb > 0 && p.mb <= 13 },
   { k: 'terr3', n: 'Dono do pedaço', d: 'Dono de 3 territórios', icon: 'swords', test: (c, p) => (p.terr || 0) >= 3 },
   { k: 'cd1', n: 'Caçada do dia', d: 'Completou uma caçada do dia', icon: 'sunset', test: (c, p) => (p.cd || 0) >= 1 },
   { k: 'cd7', n: 'Caçador diário', d: '7 caçadas do dia completas', icon: 'sunset', test: (c, p) => (p.cd || 0) >= 7 },
@@ -191,7 +192,7 @@ function checkBadges(announce) {
   if (!GIDX) return;
   const g = myGarage();
   const sk = myStreak();
-  const got = badgesOf(countsOf(A.found), { w: weekCount(), ch: records.length, rw: raceWins, camp: champCount(me.id), gar: [g.n, g.val], stk: [sk.cur, sk.best], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, terr: REGI ? terrOwners(players()).per[me.id] || 0 : 0, cd: dailyDays.length, rz: regDone() }).map((b) => b.k);
+  const got = badgesOf(countsOf(A.found), { w: weekCount(), ch: records.length, rw: raceWins, camp: champCount(me.id), gar: [g.n, g.val], stk: [sk.cur, sk.best], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, mb: store.get('leonida:memBest', 0), terr: REGI ? terrOwners(players()).per[me.id] || 0 : 0, cd: dailyDays.length, rz: regDone() }).map((b) => b.k);
   const fresh = got.filter((k) => !myBadges.has(k));
   if (!fresh.length) return;
   for (const k of fresh) myBadges.add(k);
@@ -441,7 +442,7 @@ function players() {
   const map = new Map();
   const g = myGarage();
   const sk = myStreak(), ms = misState();
-  map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, e: me.emoji, f: me.frase, ch: records.length, q: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, cd: dailyDays.length, rz: regDone(), t: Date.now(), v: Date.now(), me: true });
+  map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, e: me.emoji, f: me.frase, ch: records.length, q: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, mb: store.get('leonida:memBest', 0), cd: dailyDays.length, rz: regDone(), t: Date.now(), v: Date.now(), me: true });
   for (const f of friends) if (f.id !== me.id) map.set(f.id, Object.assign({}, f, { saved: true, w: f.t >= weekStart() ? f.w || 0 : 0, d: f.t >= dayStart() ? f.d || 0 : 0 }));
   const lp = liveData('jogadores');
   if (lp) for (const id in lp) {
@@ -455,7 +456,7 @@ function players() {
       q: Math.max(0, +p.n | 0), w: t >= weekStart() ? Math.max(0, +p.w | 0) : 0, d: t >= dayStart() ? Math.max(0, +p.d | 0) : 0, s: typeof p.s === 'string' ? p.s : '', t, v: +p.v || 0, live: true, saved: !!old,
       gar: okGar(p.gar), rw: Math.max(0, Math.min(9999, +p.rw | 0)),
       stk: t && dayKeyOf(t) >= dayShift(dayKeyOf(Date.now()), -1) ? okPair(p.stk, 9999) : [0, okPair(p.stk, 9999)[1]],
-      mw: okMw(p.mw), mwn: Math.max(0, Math.min(9999, +p.mwn | 0)), gb: Math.max(0, Math.min(1e6, +p.gb | 0)), qz: Math.max(0, Math.min(9999, +p.qz | 0)),
+      mw: okMw(p.mw), mwn: Math.max(0, Math.min(9999, +p.mwn | 0)), gb: Math.max(0, Math.min(1e6, +p.gb | 0)), qz: Math.max(0, Math.min(9999, +p.qz | 0)), mb: Math.max(0, Math.min(999, +p.mb | 0)),
       cd: Math.max(0, Math.min(9999, +p.cd | 0)), rz: Math.max(0, Math.min(99, +p.rz | 0)),
     });
   }
@@ -615,6 +616,8 @@ function feedRow(e) {
   else if (e.y === 'gd') txt = `fez <b>${fmt(Math.max(0, Math.min(GEO_N * 1000, +e.n | 0)))} pontos</b> no Adivinha onde é`;
   else if (e.y === 'q') txt = 'começou um <b>quiz</b> 🧠';
   else if (e.y === 'qd') txt = `acertou <b>${Math.max(0, Math.min(QUIZ_N, +e.n | 0))} de ${Math.max(1, Math.min(QUIZ_N, +e.of | 0))}</b> no quiz`;
+  else if (e.y === 'jm') txt = 'começou um <b>jogo da memória</b> 🃏';
+  else if (e.y === 'jmd') txt = `fechou o jogo da memória em <b>${Math.max(1, Math.min(999, +e.n | 0))} jogadas</b>`;
   else if (e.y === 'm') txt = 'cumpriu as 3 <b>missões da semana</b> 🏅';
   else if (e.y === 'cd') txt = 'completou a <b>caçada do dia</b> 🌅';
   else if (e.y === 'pd') { const l = pinLink(e.i); if (!l) return ''; txt = `pediu dica de ${l} 🆘`; }
@@ -947,7 +950,7 @@ document.addEventListener('leonida:found', (e) => {
 // três servidores públicos ao mesmo tempo; o da Eclipse usa a porta 443, que passa até em rede que bloqueia portas
 const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt'];
 const brokerName = (u) => (/emqx/.test(u) ? 'EMQX' : /hivemq/.test(u) ? 'HiveMQ' : /eclipse/.test(u) ? 'Eclipse' : 'local');
-const COLLS = new Set(['jogadores', 'pinos', 'recados', 'feed', 'reac', 'corrida', 'cfim', 'divisao', 'camp', 'geo', 'geoplay', 'quiz', 'quizplay', 'dvoto', 'pedidos']);
+const COLLS = new Set(['jogadores', 'pinos', 'recados', 'feed', 'reac', 'corrida', 'cfim', 'divisao', 'camp', 'geo', 'geoplay', 'quiz', 'quizplay', 'mem', 'memplay', 'dvoto', 'pedidos']);
 const okCode = (s) => (typeof s === 'string' && /^[a-z0-9]{8,40}$/.test(s) ? s : null);
 const fmtCode = (c) => String(c).toUpperCase().replace(/(.{4})(?=.)/g, '$1-');
 function readCode(text) {
@@ -1116,7 +1119,7 @@ function onLive() {
   liveRenderT = setTimeout(() => {
     A.requestDraw();
     renderPill();
-    if (sheet.classList.contains('open') && !typing() && (gtab === 'social' || gtab === 'metas' || gtab === 'desafio' || (gtab === 'jogos' && !quizBusy()) || (gtab === 'pinos' && !draft))) render();
+    if (sheet.classList.contains('open') && !typing() && (gtab === 'social' || gtab === 'metas' || gtab === 'desafio' || (gtab === 'jogos' && !quizBusy() && !memSoft()) || (gtab === 'pinos' && !draft))) render();
     updateRecados();
     liveEvents();
   }, 150);
@@ -1194,7 +1197,7 @@ function liveSend(path, val, method) {
 }
 const myRecord = (away) => {
   const g = myGarage(), sk = myStreak(), ms = misState();
-  return { nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, cd: dailyDays.length, rz: regDone(), s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: away ? 0 : Date.now() };
+  return { nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, mb: store.get('leonida:memBest', 0), cd: dailyDays.length, rz: regDone(), s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: away ? 0 : Date.now() };
 };
 function publishMe(away) {
   if (!sala || !live.key) return;
@@ -1478,6 +1481,9 @@ body.addEventListener('click', async (e) => {
       break;
     }
     case 'geo-share': { const g = geoCur(); if (!g) break; const m = geoState(g); await shareText(`📸 Adivinha onde é (mapa de GTA 6): ${fmt(geoTotal(m))} pontos\n${m.d.map(geoEmoji).join('')}\n${baseUrl()}`); break; }
+    case 'mem-start': memStart(); break;
+    case 'mem-flip': memFlip(+b.dataset.k); break;
+    case 'mem-share': { const g = memCur(); if (!g) break; const m = memState(g); await shareText(`🃏 Jogo da memória (mapa de GTA 6): ${g.ids.length} pares em ${fmt(m.mv)} jogadas e ${fmtTime(m.ms)}\n${baseUrl()}`); break; }
     case 'quiz-start': quizStart(); break;
     case 'quiz-ans': { const z = quizCur(); if (quizLive(z)) quizAnswer(z, +b.dataset.j); break; }
     case 'quiz-share': { const z = quizCur(); if (!z) break; const m = quizState(z); await shareText(`🧠 Quiz da galera (mapa de GTA 6): ${sum(m.ok)} de ${z.q.length} certas, ${fmt(sum(m.pts))} pontos\n${m.ok.map((o) => (o ? '✅' : '❌')).join('')}\n${baseUrl()}`); break; }
@@ -2941,7 +2947,190 @@ function quizCard() {
   if (sc.length > 1) h += '<div class="rboard">' + sc.map((s, j) => `<div class="rrow${s.me ? ' me' : ''}"><span class="medal">${s.done && j < 3 ? ['🥇', '🥈', '🥉'][j] : j + 1 + 'º'}</span>${ava(s.nome, s.cor, s.me, s.e)}<div class="tx"><b>${esc(s.nome)}${s.me ? ' (você)' : ''}</b><div class="pt"><i style="width:${((100 * s.n) / z.q.length).toFixed(0)}%"></i></div></div><span class="num">${fmt(s.pts)}<small>${s.ok}/${z.q.length}</small></span></div>`).join('') + '</div>';
   return h + '</div>';
 }
-function tabJogos() { return geoCard() + quizCard(); }
+// ================================================================ Jogo da memória da galera
+const MEM_N = 8, MEM_TTL = 24 * 36e5, MEM_GOOD = 13;
+let memMine = store.get('leonida:memMine', null);   // { id, got: [pares achados], mv: jogadas, t: início, ms: tempo no fim }
+let memSeen = store.get('leonida:memSeen', '');
+let memOpen = [], memTimer = 0, memBoardC = null;    // cartas viradas agora (no máximo 2)
+function memCands() {
+  const out = [];
+  for (let i = 0; i < A.N; i++) {
+    const f = A.PF[i];
+    if (!(f & 4) || f & 16 || !A.chapOk(i) || (A.prefs.hideUE && f & 1) || !A.shotUrl(i)) continue;
+    out.push(i);
+  }
+  return out;
+}
+function memCur() {
+  const c = liveData('mem'), g = c && c.cur;
+  if (!g || typeof g !== 'object' || !okId(g.id, 16) || !Array.isArray(g.ids)) return null;
+  const ids = [...new Set(g.ids.filter((id) => typeof id === 'string' && A.IDX.has(id)))].slice(0, MEM_N);
+  if (ids.length < 4) return null;
+  return { id: g.id, ids, t0: +g.t0 || 0, by: okId(g.by, 16) || '', nome: clampStr(g.nome, 24) || 'Amigo', cor: okColor(g.cor), e: okEmoji(g.e) };
+}
+function memLive(g) { return !!g && Date.now() - g.t0 < MEM_TTL && g.t0 <= Date.now() + 6e5; }
+// a ordem das cartas sai do código da partida, então o tabuleiro é o mesmo para a sala toda
+function memBoard(g) {
+  if (memBoardC && memBoardC.id === g.id && memBoardC.o.length === g.ids.length * 2) return memBoardC.o;
+  let s = 2166136261;
+  for (let k = 0; k < g.id.length; k++) s = Math.imul(s ^ g.id.charCodeAt(k), 16777619);
+  const rnd = () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const o = [];
+  for (let k = 0; k < g.ids.length * 2; k++) o.push(k >> 1);
+  for (let k = o.length - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); const x = o[k]; o[k] = o[j]; o[j] = x; }
+  memBoardC = { id: g.id, o };
+  return o;
+}
+function memState(g) {
+  if (!memMine || memMine.id !== g.id || !Array.isArray(memMine.got)) { memMine = { id: g.id, got: [], mv: 0, t: 0, ms: 0 }; memOpen = []; clearTimeout(memTimer); }
+  return memMine;
+}
+const memDone = (g, m) => m.got.length >= g.ids.length;
+function publishMem(g) {
+  const m = memState(g), done = memDone(g, m);
+  const rec = { n: m.got.length, mv: m.mv, ms: done ? m.ms : 0, done: done ? 1 : 0, nome: myName(), cor: me.cor, e: me.emoji || '' };
+  setPath(['memplay', g.id, me.id], rec);
+  liveSend('/memplay/' + g.id + '/' + me.id, rec);
+}
+function memScores(g) {
+  const all = liveData('memplay'), m = all && all[g.id] && typeof all[g.id] === 'object' ? all[g.id] : {};
+  const out = [];
+  for (const pid in m) {
+    if (!okId(pid, 16) || pid === me.id) continue;
+    const s = m[pid] && typeof m[pid] === 'object' ? m[pid] : {};
+    const n = Math.max(0, Math.min(g.ids.length, +s.n | 0));
+    out.push({ id: pid, nome: clampStr(s.nome, 24) || 'Amigo', cor: okColor(s.cor), e: okEmoji(s.e), n, mv: Math.max(0, Math.min(999, +s.mv | 0)), ms: Math.max(0, Math.min(MEM_TTL, +s.ms | 0)), done: !!s.done && n >= g.ids.length });
+  }
+  const mm = memState(g);
+  out.push({ id: me.id, nome: myName(), cor: me.cor, e: me.emoji, n: mm.got.length, mv: mm.mv, ms: mm.ms, done: memDone(g, mm), me: true });
+  // quem fechou vem primeiro: menos jogadas ganha, e o tempo desempata
+  return out.sort((a, b) => b.done - a.done || (a.done ? a.mv - b.mv || a.ms - b.ms : b.n - a.n || a.mv - b.mv) || (a.me ? -1 : 1));
+}
+function memStart() {
+  const cands = shuffle(memCands());
+  if (cands.length < MEM_N) { A.toast('Não tem foto suficiente com os filtros atuais'); return; }
+  // uma foto de cada categoria primeiro, para as cartas não ficarem parecidas
+  const pick = [], cats = new Set(), names = new Set();
+  for (const i of cands) { if (pick.length >= MEM_N) break; const k = catOf(i).k, nm = A.nameOf(i); if (cats.has(k) || names.has(nm)) continue; pick.push(i); cats.add(k); names.add(nm); }
+  for (const i of cands) { if (pick.length >= MEM_N) break; const nm = A.nameOf(i); if (names.has(nm)) continue; pick.push(i); names.add(nm); }
+  if (pick.length < MEM_N) { A.toast('Não tem foto suficiente com os filtros atuais'); return; }
+  const g = { id: rid(8), ids: pick.map((i) => A.REC[i][9]), t0: Date.now(), by: me.id, nome: myName(), cor: me.cor, e: me.emoji || '' };
+  const old = liveData('memplay');
+  if (old) for (const gk of Object.keys(old)) { if (okPart(gk) && old[gk] && typeof old[gk] === 'object') for (const pid in old[gk]) if (okPart(pid)) liveSend('/memplay/' + gk + '/' + pid, null); delete old[gk]; }
+  memSeen = g.id; store.set('leonida:memSeen', g.id);
+  setPath(['mem', 'cur'], g); liveSend('/mem/cur', g);
+  memMine = { id: g.id, got: [], mv: 0, t: 0, ms: 0 }; store.set('leonida:memMine', memMine);
+  memOpen = []; clearTimeout(memTimer);
+  publishMem(g);
+  pushFeed({ y: 'jm' });
+  render();
+}
+function memFlip(k) {
+  const g = memCur();
+  if (!memLive(g)) return;
+  const m = memState(g), o = memBoard(g);
+  if (!(k >= 0 && k < o.length) || memDone(g, m) || m.got.includes(o[k])) return;
+  // duas cartas erradas ainda abertas: o próximo toque já fecha as duas
+  if (memOpen.length >= 2) { clearTimeout(memTimer); memOpen = []; }
+  if (memOpen.includes(k)) return;
+  if (!m.t) m.t = Date.now();
+  memOpen.push(k);
+  if (memOpen.length === 2) {
+    m.mv++;
+    const a = memOpen[0], b = memOpen[1];
+    if (o[a] === o[b]) {
+      m.got.push(o[a]); memOpen = [];
+      if (memDone(g, m)) {
+        m.ms = Math.max(1000, Date.now() - m.t);
+        store.set('leonida:memMine', m);
+        publishMem(g);
+        logAct('mem', [Date.now(), m.mv]);
+        const best = store.get('leonida:memBest', 0);
+        if (!best || m.mv < best) store.set('leonida:memBest', m.mv);
+        pushFeed({ y: 'jmd', n: m.mv, ms: m.ms });
+        A.confetti(innerWidth / 2, innerHeight * 0.45, { n: m.mv <= MEM_GOOD ? 120 : 70, power: 12 });
+        checkBadges(true); publishMeSoon();
+        memPaint();
+        setTimeout(() => { if (sheet.classList.contains('open') && gtab === 'jogos') render(); }, 750);
+        return;
+      }
+    } else {
+      clearTimeout(memTimer);
+      memTimer = setTimeout(() => { memOpen = []; memPaint(); }, 950);
+    }
+    publishMem(g);
+  }
+  store.set('leonida:memMine', m);
+  memPaint();
+}
+const memStat = (g, m) => `Pares <b>${m.got.length}</b> de ${g.ids.length} · <b>${fmt(m.mv)}</b> jogada${m.mv === 1 ? '' : 's'}`;
+function memBoardHtml(g) {
+  const sc = memScores(g);
+  if (sc.length < 2) return '';
+  return sc.map((s, j) => `<div class="rrow${s.me ? ' me' : ''}"><span class="medal">${s.done && j < 3 ? ['🥇', '🥈', '🥉'][j] : j + 1 + 'º'}</span>${ava(s.nome, s.cor, s.me, s.e)}<div class="tx"><b>${esc(s.nome)}${s.me ? ' (você)' : ''}</b><div class="pt"><i style="width:${((100 * s.n) / g.ids.length).toFixed(0)}%"></i></div></div><span class="num">${fmt(s.mv)}<small>${s.mv === 1 ? 'jogada' : 'jogadas'}${s.done ? ' · ' + fmtTime(s.ms) : ''}</small></span></div>`).join('');
+}
+// vira as cartas sem redesenhar o cartão (assim a animação não é cortada)
+function memPaint() {
+  const g = memCur(), grid = body.querySelector('.memgrid');
+  if (!g || !grid || grid.dataset.id !== g.id) { if (sheet.classList.contains('open') && gtab === 'jogos') render(); return; }
+  const m = memState(g), o = memBoard(g);
+  for (const el of grid.querySelectorAll('.memc')) {
+    const k = +el.dataset.k, got = m.got.includes(o[k]), up = got || memOpen.includes(k);
+    el.classList.toggle('up', up); el.classList.toggle('ok', got);
+    el.setAttribute('aria-label', memLabel(g, o, k, up, got));
+  }
+  const st = body.querySelector('.memstat');
+  if (st) st.innerHTML = memStat(g, m);
+  const sb = body.querySelector('.memboard');
+  if (sb) sb.innerHTML = memBoardHtml(g);
+}
+// chegou novidade da sala no meio da partida: atualiza só o placar
+function memSoft() {
+  if (gtab !== 'jogos') return false;
+  const g = memCur();
+  if (!memLive(g)) return false;
+  const m = memState(g), grid = body.querySelector('.memgrid');
+  if (!m.t || memDone(g, m) || !grid || grid.dataset.id !== g.id) return false;
+  memPaint();
+  return true;
+}
+function memLabel(g, o, k, up, got) {
+  const i = A.IDX.get(g.ids[o[k]]);
+  return `Carta ${k + 1}` + (up && i != null ? `: ${A.nameOf(i)}${got ? ', par achado' : ''}` : ', virada para baixo');
+}
+function memCard() {
+  const g = memCur(), live = memLive(g);
+  let h = `<div class="gcard mem${live ? ' hl' : ''}"><h3>${icon('layout-grid')}Jogo da memória</h3>`;
+  if (!live) {
+    h += `<p>${MEM_N * 2} cartas com fotos do jogo: ache os ${MEM_N} pares com o mínimo de jogadas. O tabuleiro é o mesmo para a galera da sala, e o placar aparece na hora. Menos jogadas ganha, e o tempo desempata.</p>
+      <div class="acts"><button class="act primary" data-act="mem-start">${icon('layout-grid')}Começar partida</button></div>`;
+    if (g) { const w = memScores(g)[0]; h += `<p class="gnote">Última partida: ${w && w.done ? `${w.me ? 'você ganhou' : esc(w.nome) + ' ganhou'} com ${fmt(w.mv)} jogadas` : 'ninguém terminou'}.</p>`; }
+    return h + '</div>';
+  }
+  const m = memState(g), o = memBoard(g);
+  if (!memDone(g, m)) {
+    h += `<p class="qmeta"><span class="memstat">${memStat(g, m)}</span> · ${g.by === me.id ? 'você começou' : esc(g.nome) + ' começou'} ${ago(g.t0)}</p>
+      <div class="memgrid" data-id="${esc(g.id)}">` + o.map((p, k) => {
+      const i = A.IDX.get(g.ids[p]), c = catOf(i), got = m.got.includes(p), up = got || memOpen.includes(k);
+      return `<button class="memc${up ? ' up' : ''}${got ? ' ok' : ''}" data-act="mem-flip" data-k="${k}" aria-label="${esc(memLabel(g, o, k, up, got))}"><span class="memin"><span class="memback">${icon('layout-grid')}</span><span class="memface shotbox"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><img class="shot" src="${esc(A.shotUrl(i))}" alt="" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"><small>${esc(A.nameOf(i))}</small></span></span></button>`;
+    }).join('') + `</div><p class="gnote">Fotos do jogo: Open GTA 6 Map.</p>`;
+  } else {
+    const best = store.get('leonida:memBest', 0), sb = memBoardHtml(g);
+    h += `<p>Você fechou os ${g.ids.length} pares em <b>${fmt(m.mv)} jogadas</b> e <b>${fmtTime(m.ms)}</b>.${best && best === m.mv ? ' É o seu recorde!' : best ? ` Seu recorde é ${fmt(best)}.` : ''}</p>
+      <div class="rboard memboard">${sb}</div>
+      <div class="acts"><button class="act primary" data-act="mem-share">${icon('share-2')}Mandar resultado</button><button class="act" data-act="mem-start">${icon('layout-grid')}Nova partida</button></div>
+      <p class="gnote">As cartas desta partida (toque para ver no mapa):</p>`;
+    h += g.ids.map((id) => { const i = A.IDX.get(id); return i == null ? '' : `<button class="hitem" data-act="pin" data-i="${i}">${thumb(i)}<span class="tx"><b>${esc(A.nameOf(i))}</b><span>${esc(catOf(i).n)}</span></span></button>`; }).join('');
+    if (!sb && !othersInRoom()) h += '<p class="gnote">A galera da sala joga o mesmo tabuleiro e o placar aparece na hora.</p>';
+    return h + '</div>';
+  }
+  const sb = memBoardHtml(g);
+  h += `<div class="rboard memboard">${sb}</div>`;
+  if (!sb && !othersInRoom()) h += '<p class="gnote">A galera da sala joga o mesmo tabuleiro e o placar aparece na hora.</p>';
+  return h + '</div>';
+}
+
+function tabJogos() { return geoCard() + quizCard() + memCard(); }
 
 // ================================================================ cartão para o grupo (imagem para WhatsApp e story)
 const CARD_W = 1080, CARD_H = 1920;
@@ -3198,7 +3387,7 @@ function backupData() {
     v: 1, app: 'leonida', t: Date.now(),
     found: store.get('gta6map:found', []), foundAt: store.get('leonida:foundAt', {}), garage: store.get('leonida:garage', []), prefs: store.get('gta6map:prefs', {}),
     me, sala, friends, hunts, huntCur, mypins: myPins, fpins: fPins, records, badges: [...myBadges], log: actlog,
-    raceWins, missWeeks, quizPerfect, here, geoBest: store.get('leonida:geoBest', 0),
+    raceWins, missWeeks, quizPerfect, here, geoBest: store.get('leonida:geoBest', 0), memBest: store.get('leonida:memBest', 0),
     wish, dailyDays, theme: store.get('leonida:theme', ''),
   };
 }
@@ -3260,6 +3449,7 @@ async function applyBackup(b) {
   store.set('leonida:raceWins', Math.max(raceWins, Math.min(9999, +b.raceWins | 0)));
   store.set('leonida:missWeeks', Math.max(missWeeks, Math.min(9999, +b.missWeeks | 0)));
   store.set('leonida:quizPerfect', Math.max(quizPerfect, Math.min(9999, +b.quizPerfect | 0)));
+  if (+b.memBest > 0) { const mb = store.get('leonida:memBest', 0); if (!mb || b.memBest < mb) store.set('leonida:memBest', Math.min(999, Math.round(+b.memBest))); }
   if (+b.geoBest > 0) { const gb = store.get('leonida:geoBest', 0); if (!gb || b.geoBest < gb) store.set('leonida:geoBest', Math.round(+b.geoBest)); }
   if (b.log && typeof b.log === 'object') { for (const k of ['race', 'geo', 'quiz', 'garage']) if (Array.isArray(b.log[k])) actlog[k] = (actlog[k] || []).concat(b.log[k]).slice(-60); store.set('leonida:log', actlog); }
   if (b.here && isFinite(+b.here.x) && isFinite(+b.here.y)) store.set('leonida:here', { x: Math.round(+b.here.x), y: Math.round(+b.here.y) });
@@ -3687,12 +3877,17 @@ function liveEventsJogos() {
   const gc = geoCur();
   if (gc && gc.id !== geoSeen) {
     geoSeen = gc.id; store.set('leonida:geoSeen', gc.id);
-    if (gc.by !== me.id && geoLive(gc) && Date.now() - gc.t0 < 30 * 60000) { A.toast(`📸 ${gc.nome} começou um Adivinha onde é! Abra Galera → Jogos.`); publishGeo(gc); }
+    if (gc.by !== me.id && geoLive(gc) && Date.now() - gc.t0 < 30 * 60000) { A.toast(`📸 ${gc.nome} começou um Adivinha onde é! Abra Social → Jogos.`); publishGeo(gc); }
   }
   const qz = quizCur();
   if (qz && qz.id !== quizSeen) {
     quizSeen = qz.id; store.set('leonida:quizSeen', qz.id);
-    if (qz.by !== me.id && quizLive(qz) && Date.now() - qz.t0 < 30 * 60000) { A.toast(`🧠 ${qz.nome} começou um quiz! Abra Galera → Jogos.`); publishQuiz(qz); }
+    if (qz.by !== me.id && quizLive(qz) && Date.now() - qz.t0 < 30 * 60000) { A.toast(`🧠 ${qz.nome} começou um quiz! Abra Social → Jogos.`); publishQuiz(qz); }
+  }
+  const mg = memCur();
+  if (mg && mg.id !== memSeen) {
+    memSeen = mg.id; store.set('leonida:memSeen', mg.id);
+    if (mg.by !== me.id && memLive(mg) && Date.now() - mg.t0 < 30 * 60000) { A.toast(`🃏 ${mg.nome} começou um jogo da memória! Abra Social → Jogos.`); publishMem(mg); }
   }
   checkTerr();
   liveEventsDicas();

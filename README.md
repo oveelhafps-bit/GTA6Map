@@ -29,8 +29,9 @@ Com a galera na sala:
   **Cada um na sua região**, que divide o mapa por regiões, equilibrando o que falta pegar.
 - **Lucro**: os carros que mais compensam pegar e vender, com quem compra cada um (Moses, Randy ou Pay ’n’ Spray).
 - **Perfil → Sua garagem**: os carros que você registrou e quanto valem, com ranking da garagem.
-- **Jogos**: *Adivinha onde é* (uma foto real do jogo, você marca no mapa onde acha que é; quanto mais perto, mais pontos)
-  e *Quiz da galera* (perguntas tiradas do próprio mapa, 15 segundos cada), com placar ao vivo.
+- **Jogos**: *Adivinha onde é* (uma foto real do jogo, você marca no mapa onde acha que é; quanto mais perto, mais pontos),
+  *Quiz da galera* (perguntas tiradas do próprio mapa, 15 segundos cada) e *Jogo da memória* (16 cartas com fotos do jogo,
+  o mesmo tabuleiro para a sala toda; menos jogadas ganha), com placar ao vivo.
 - **Metas**: missões da semana iguais para a sala, guerra de territórios (cada região fica com a cor de quem mais achou
   coisa nela) e sequência de dias seguidos 🔥 no ranking.
 - **Social → Cartão para o grupo**: uma imagem do seu progresso ou do pódio, pronta para o WhatsApp ou o story.

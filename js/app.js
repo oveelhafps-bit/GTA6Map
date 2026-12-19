@@ -1433,7 +1433,7 @@ document.addEventListener('keydown', (e) => {
 let toastT = 0, toastImp = 0;
 const toastQ = [];
 // avisos importantes (corrida, campeão, meta, medalha) não são atropelados: o próximo espera a vez
-const IMPORTANT = /^(🏁|🏆|👑|🥇|🥈|🥉|🔥|🎯|🏅|⚔️|📸|🧠|💡|🆘|Medalha nova)/;
+const IMPORTANT = /^(🏁|🏆|👑|🥇|🥈|🥉|🔥|🎯|🏅|⚔️|📸|🧠|🃏|💡|🆘|Medalha nova)/;
 function hideToast() { clearTimeout(toastT); toastQ.length = 0; toastImp = 0; $('toast').classList.remove('show'); }
 function toast(msg) {
   if (performance.now() < toastImp) { if (!toastQ.includes(msg) && toastQ.length < 3) toastQ.push(msg); return; }
