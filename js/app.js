@@ -279,11 +279,16 @@ async function buildSprites() {
 }
 
 // ---------------------------------------------------------------- visibilidade e agrupamento
+let mask = null, maskLabel = '';
 function computeVis() {
   for (let i = 0; i < N; i++) {
-    let v = enabled[PC[i]];
-    if (v && tagFilter && !(PT[i] & tagFilter)) v = 0;
-    if (v && prefs.hideFound && PF[i] & 128) v = 0;
+    let v;
+    if (mask) v = mask[i];
+    else {
+      v = enabled[PC[i]];
+      if (v && tagFilter && !(PT[i] & tagFilter)) v = 0;
+      if (v && prefs.hideFound && PF[i] & 128) v = 0;
+    }
     if (v && prefs.hideUE && PF[i] & 1) v = 0;
     VIS[i] = v;
   }
@@ -495,27 +500,40 @@ function drawPins(now, layer) {
     putPin(sel, x, y, true);
   }
 }
+const LAYERS = [];
 function draw(now = performance.now()) {
   frameNo++;
   drawTiles();
   drawAreas();
+  for (const ly of LAYERS) if (ly.under) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.under(ctx, now); }
   const layer = pinLayer();
+  for (const ly of LAYERS) if (ly.obstacles) ly.obstacles(layer.obst);
   drawLabels(layer.obst);
   drawPins(now, layer);
+  for (const ly of LAYERS) if (ly.over) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.over(ctx, now, hits); }
 }
 
 // ---------------------------------------------------------------- gestos
 const ptrs = new Map();
 let gest = null;
 let lastTap = { t: 0, x: 0, y: 0, hit: false };
+let lpTimer = 0;
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   stopAnim();
   closeResults();
   if (document.activeElement === q) q.blur();
+  clearTimeout(lpTimer);
   if (ptrs.size === 1) {
     gest = { type: 'pan', x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, t0: performance.now(), hist: [[performance.now(), e.clientX, e.clientY]] };
+    const g = gest, px = e.clientX, py = e.clientY;
+    lpTimer = setTimeout(() => {
+      if (gest !== g || g.moved || ptrs.size !== 1 || typeof API.onLongPress !== 'function') return;
+      g.long = true;
+      if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) { /* ignora */ } }
+      API.onLongPress(wx(px), wy(py), px, py);
+    }, 560);
   } else if (ptrs.size === 2) {
     const [a, b] = [...ptrs.values()];
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -530,7 +548,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (gest.type === 'pan' && ptrs.size === 1) {
     const dx = e.clientX - gest.x, dy = e.clientY - gest.y;
     gest.x = e.clientX; gest.y = e.clientY;
-    if (!gest.moved && Math.hypot(e.clientX - gest.sx, e.clientY - gest.sy) > 6) gest.moved = true;
+    if (!gest.moved && Math.hypot(e.clientX - gest.sx, e.clientY - gest.sy) > 6) { gest.moved = true; clearTimeout(lpTimer); }
     if (gest.moved) {
       view.cx -= dx / view.s; view.cy += dy / view.s;
       clampView();
@@ -553,6 +571,7 @@ canvas.addEventListener('pointermove', (e) => {
 function endPtr(e) {
   if (!ptrs.has(e.pointerId)) return;
   ptrs.delete(e.pointerId);
+  clearTimeout(lpTimer);
   if (!gest) return;
   if (gest.type === 'pinch') {
     if (ptrs.size === 1) {
@@ -566,7 +585,7 @@ function endPtr(e) {
     canvas.classList.remove('drag');
     const now = performance.now();
     if (!g.moved) {
-      if (e.type === 'pointerup' && now - g.t0 < 400) tap(e.clientX, e.clientY);
+      if (e.type === 'pointerup' && !g.long && (now - g.t0 < 400 || API.tapMode)) tap(e.clientX, e.clientY);
       return;
     }
     const h = g.hist;
@@ -605,7 +624,7 @@ function hitAt(x, y) {
   for (const h of hits) {
     const d = Math.hypot(h[0] - x, h[1] - y);
     if (d <= h[2] + 6) {
-      const score = d - (h[3] === 0 ? 6 : 0);
+      const score = d - (h[3] === 0 ? 6 : h[3] === 2 ? 9 : 0);
       if (score < bd) { bd = score; best = h; }
     }
   }
@@ -613,9 +632,11 @@ function hitAt(x, y) {
 }
 function tap(x, y) {
   const now = performance.now();
+  if (typeof API.tapMode === 'function') { const f = API.tapMode; API.tapMode = null; f(wx(x), wy(y)); return; }
   const h = hitAt(x, y);
   const dbl = now - lastTap.t < 320 && Math.hypot(x - lastTap.x, y - lastTap.y) < 34 && !lastTap.hit;
   lastTap = { t: now, x, y, hit: !!h };
+  if (h && h[3] === 2) { h[4](); return; }
   if (h && h[3] === 0) { select(h[4], { fly: 'soft' }); return; }
   if (h && h[3] === 1) {
     const c = h[4];
@@ -643,7 +664,8 @@ const nameOf = (i) => STR[REC[i][3]] || CATS[PC[i]].n;
 const variant = (id) => { let h = 0; for (let k = 0; k < id.length; k++) h = (h * 31 + id.charCodeAt(k)) | 0; return Math.abs(h) % 4; };
 const areaOf = (i) => (REC[i][5] >= 0 ? STR[REC[i][5]] : '');
 function select(i, opt = {}) {
-  sel = i; selT0 = performance.now();
+  if (!opt.keepPulse || sel !== i) selT0 = performance.now();
+  sel = i;
   const r = REC[i];
   const cat = CATS[PC[i]];
   const name = nameOf(i);
@@ -689,7 +711,8 @@ function select(i, opt = {}) {
   $('pinClose').onclick = closePin;
   if (trackable) $('pinFound').onclick = () => toggleFound(i);
   $('pinNext').onclick = () => nextNearby(i);
-  closeLayers(); closeRank(); hideToast();
+  if (typeof API.onPinSheet === 'function') { try { API.onPinSheet(i, pinBody); } catch (err) { console.error(err); } }
+  closeOthers('pin'); hideToast();
   pinSheet.classList.add('open');
   pinSheet.setAttribute('aria-hidden', 'false');
   document.body.classList.add('sheet-open');
@@ -720,19 +743,29 @@ function closePin() {
   try { if (location.hash) history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignora */ }
   requestDraw();
 }
+const EXTRA_SHEETS = [];
 function syncSheetClass() {
-  const any = pinSheet.classList.contains('open') || layers.classList.contains('open') || rank.classList.contains('open');
+  const any = pinSheet.classList.contains('open') || layers.classList.contains('open') || rank.classList.contains('open') ||
+    EXTRA_SHEETS.some((x) => x.el.classList.contains('open'));
   document.body.classList.toggle('sheet-open', any);
 }
+function closeOthers(keep) {
+  if (keep !== 'pin') closePin();
+  if (keep !== 'layers') closeLayers();
+  if (keep !== 'rank') closeRank();
+  for (const x of EXTRA_SHEETS) if (keep !== x.name && x.el.classList.contains('open')) x.close();
+}
+const foundAt = store.get('leonida:foundAt', {});
 function toggleFound(i) {
   const id = REC[i][9];
-  if (PF[i] & 128) { PF[i] &= ~128; found.delete(id); toast('Desmarcado'); }
-  else { PF[i] |= 128; found.add(id); toast('Marcado como ' + doneWord(CATS[PC[i]])[0]); }
+  const on = !(PF[i] & 128);
+  if (!on) { PF[i] &= ~128; found.delete(id); delete foundAt[id]; toast('Desmarcado'); }
+  else { PF[i] |= 128; found.add(id); foundAt[id] = Date.now(); toast('Marcado como ' + doneWord(CATS[PC[i]])[0]); }
   store.set('gta6map:found', [...found]);
+  store.set('leonida:foundAt', foundAt);
+  document.dispatchEvent(new CustomEvent('leonida:found', { detail: { ids: [id], on } }));
   if (prefs.hideFound) computeVis(); else { clusterCache.clear(); requestDraw(); updateInfo(); }
-  const t0 = selT0;
-  select(i, { keepScroll: true });
-  selT0 = t0;
+  select(i, { keepScroll: true, keepPulse: true });
   refreshCounts();
 }
 function reveal(i) {
@@ -773,6 +806,7 @@ function savePrefs() { prefs.cats = CATS.filter((c, k) => enabled[k]).map((c) =>
 const CHIPS = [
   { id: 'all', label: 'Tudo', icon: 'map', color: '#22e6ff' },
   { id: 'rank', label: 'Mais procurados', icon: 'trophy', color: '#ffd23f', action: true },
+  { id: 'galera', label: 'Galera', icon: 'users', color: '#22e6ff', action: true },
   { id: 'carro', label: 'Carros raros', cats: ['carro'] },
   { id: 'lendaria', label: 'Armas lendárias', cats: ['lendaria'] },
   { id: 'relogio', label: 'Relógios', cats: ['relogio'] },
@@ -809,7 +843,7 @@ function subParent() {
   return null;
 }
 function chipOn(ch) {
-  if (ch.action) return false;
+  if (ch.action || mask) return false;
   if (tagFilter) return ch.id === tagOf(tagFilter).parent;
   return sameSet(chipSet(ch), enabled);
 }
@@ -826,18 +860,21 @@ function renderChips() {
     const ic = ch.icon || (c0 && c0.i);
     const sub = ch.action ? '' : ` <small>${fmt(chipCount(ch))}</small>`;
     const more = ch.id === 'carro' || ch.id === 'lendaria' ? icon('chevron-down', 'i more') : '';
-    return `<button class="chip${ch.action ? ' hot' : ''}" data-id="${ch.id}" ${ch.action ? '' : `aria-pressed="${chipOn(ch)}"`}><span class="dot" style="--c:${col}">${icon(ic)}</span>${esc(ch.label)}${sub}${more}</button>`;
+    return `<button class="chip${ch.action ? ' hot' + (ch.id === 'galera' ? ' gal' : '') : ''}" data-id="${ch.id}" ${ch.action ? '' : `aria-pressed="${chipOn(ch)}"`}><span class="dot" style="--c:${col}">${icon(ic)}</span>${esc(ch.label)}${sub}${more}</button>`;
   }).join('');
-  const parent = subParent();
+  const parent = mask ? null : subParent();
   const subNav = $('sub');
-  if (parent) {
+  if (mask) {
+    subNav.innerHTML = `<button class="chip" data-mask="1" aria-pressed="true">${icon('x')}${esc(maskLabel)}</button>`;
+  } else if (parent) {
     const all = parent === 'carro' ? 'Todos os carros' : 'Todas as armas';
     subNav.innerHTML = `<button class="chip" data-tag="0" aria-pressed="${!tagFilter}">${esc(all)}</button>` +
       TAGS.filter((t) => t.parent === parent).map((t) => `<button class="chip" data-tag="${t.b}" aria-pressed="${tagFilter === t.b}">${icon(t.icon)}${esc(t.n)} <small>${fmt(TAGCOUNT[t.b] || 0)}</small></button>`).join('');
   }
   const was = subNav.classList.contains('show');
-  subNav.classList.toggle('show', !!parent);
-  if (was !== !!parent) subNav.scrollLeft = 0;
+  const showSub = !!(mask || parent);
+  subNav.classList.toggle('show', showSub);
+  if (was !== showSub) subNav.scrollLeft = 0;
   const custom = !CHIPS.some(chipOn);
   $('layersBtn').classList.toggle('custom', custom);
   const nav = $('chips'), on = nav.querySelector('.chip[aria-pressed=true]');
@@ -849,7 +886,9 @@ function visibleCount() { let n = 0; for (let i = 0; i < N; i++) if (VIS[i]) n++
 $('chips').addEventListener('click', (e) => {
   const b = e.target.closest('.chip'); if (!b) return;
   const ch = chipById(b.dataset.id);
-  if (ch.action) { openRank(); return; }
+  if (ch.id === 'rank') { openRank(); return; }
+  if (ch.id === 'galera') { if (typeof API.openGalera === 'function') API.openGalera(); return; }
+  if (mask) { mask = null; maskLabel = ''; document.dispatchEvent(new CustomEvent('leonida:mask', { detail: null })); }
   const set = chipSet(ch);
   if (tagFilter && ch.id === tagOf(tagFilter).parent) { tagFilter = 0; enabled = set; }
   else if (!tagFilter && sameSet(set, enabled) && ch.id !== 'all') enabled = chipSet(CHIPS[0]);
@@ -862,6 +901,7 @@ $('chips').addEventListener('click', (e) => {
 });
 $('sub').addEventListener('click', (e) => {
   const b = e.target.closest('.chip'); if (!b) return;
+  if (b.dataset.mask) { clearMask(); return; }
   const parent = subParent();
   const pset = chipSet(chipById(parent));
   const bit = +b.dataset.tag;
@@ -940,11 +980,12 @@ function renderLayers() {
       const bar = c.t ? `<div class="bar2" style="--c:${c.c}"><i style="width:${t ? (100 * f) / t : 0}%"></i></div>` : '';
       return `<button class="cat" role="switch" data-k="${k}" aria-checked="${!!enabled[k]}"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><span class="tx"><b>${esc(c.n)}</b><span>${sub}</span>${bar}</span><span class="sw"></span></button>`;
     }).join('');
-  $('gAll').onclick = () => { ks.forEach((k) => { enabled[k] = allOn ? 0 : 1; }); tagFilter = 0; savePrefs(); computeVis(); renderChips(); renderLayers(); };
+  $('gAll').onclick = () => { if (mask) clearMask(true); ks.forEach((k) => { enabled[k] = allOn ? 0 : 1; }); tagFilter = 0; savePrefs(); computeVis(); renderChips(); renderLayers(); };
 }
 $('layBody').addEventListener('click', (e) => {
   const b = e.target.closest('.cat[data-k]'); if (!b) return;
   const k = +b.dataset.k;
+  if (mask) clearMask(true);
   enabled[k] = enabled[k] ? 0 : 1;
   tagFilter = 0;
   b.setAttribute('aria-checked', String(!!enabled[k]));
@@ -954,7 +995,7 @@ $('layBody').addEventListener('click', (e) => {
 });
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; tab = b.dataset.t; renderLayers(); });
 function openLayers() {
-  closePin(); closeRank(); closeResults(); hideToast();
+  closeOthers('layers'); closeResults(); hideToast();
   layers.classList.add('open'); layers.setAttribute('aria-hidden', 'false');
   renderLayers();
   syncSheetClass();
@@ -999,7 +1040,7 @@ $('rankBody').addEventListener('click', (e) => {
   select(i, { fly: 'zoom' });
 });
 function openRank() {
-  closePin(); closeLayers(); closeResults(); hideToast();
+  closeOthers('rank'); closeResults(); hideToast();
   renderRank();
   rank.classList.add('open'); rank.setAttribute('aria-hidden', 'false');
   syncSheetClass();
@@ -1070,6 +1111,7 @@ q.addEventListener('keydown', (e) => {
 $('qclr').onclick = () => { q.value = ''; runSearch(); q.focus(); };
 results.addEventListener('click', (e) => {
   const b = e.target.closest('.res'); if (!b) return;
+  if ((b.dataset.tag != null || b.dataset.cat != null) && mask) clearMask(true);
   if (b.dataset.tag != null) {
     tagFilter = +b.dataset.tag; enabled = tagCatSet(tagFilter);
     savePrefs(); computeVis(); renderChips();
@@ -1097,7 +1139,10 @@ $('zout').onclick = () => zoomBy(0.5);
 $('zfit').onclick = () => { const v = fitView(); flyTo(v.cx, v.cy, v.s, 700); };
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (rank.classList.contains('open')) closeRank();
+  if (typeof API.tapMode === 'function' && typeof API.cancelTapMode === 'function') { API.cancelTapMode(); return; }
+  const ex = EXTRA_SHEETS.find((x) => x.el.classList.contains('open'));
+  if (ex) ex.close();
+  else if (rank.classList.contains('open')) closeRank();
   else if (layers.classList.contains('open')) closeLayers();
   else if (sel >= 0) closePin();
 });
@@ -1105,15 +1150,15 @@ let toastT = 0;
 function hideToast() { clearTimeout(toastT); $('toast').classList.remove('show'); }
 function toast(msg) {
   const t = $('toast');
-  t.style.top = Math.round($('top').getBoundingClientRect().bottom + 8) + 'px';
+  t.style.top = document.body.classList.contains('sheet-open') ? 'calc(env(safe-area-inset-top,0px) + 10px)' : Math.round($('top').getBoundingClientRect().bottom + 8) + 'px';
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
 }
 function updateInfo() {
   if (!N) return;
   const n = visibleCount();
-  const tg = tagFilter ? tagOf(tagFilter) : null;
-  $('infoMain').textContent = tg ? `${fmt(n)} ${n === 1 ? tg.one.toLowerCase() : tg.n.toLowerCase()} no mapa` : `${fmt(n)} ${n === 1 ? 'local' : 'locais'} no mapa`;
+  const tg = tagFilter && !mask ? tagOf(tagFilter) : null;
+  $('infoMain').textContent = mask ? `${maskLabel}: ${fmt(n)} no mapa` : tg ? `${fmt(n)} ${n === 1 ? tg.one.toLowerCase() : tg.n.toLowerCase()} no mapa` : `${fmt(n)} ${n === 1 ? 'local' : 'locais'} no mapa`;
   if (!statCache) statCache = allStats();
   const [f, t] = progress();
   const hint = typeof window.__installHint === 'function' ? window.__installHint() : '';
@@ -1134,6 +1179,7 @@ if (document.fonts) {
 }
 window.addEventListener('hashchange', () => {
   const id = decodeURIComponent(location.hash.slice(1));
+  if (id.includes('=')) return;
   if (IDX.has(id) && IDX.get(id) !== sel) { const i = IDX.get(id); reveal(i); select(i, { fly: 'zoom' }); }
 });
 addEventListener('claude:export', (e) => {
@@ -1209,9 +1255,12 @@ async function start(hot) {
     refreshCounts();
     if (!saved) Object.assign(view, fitView());
     $('load').classList.add('gone');
-    const want = hot && hot.sel ? hot.sel : decodeURIComponent(location.hash.slice(1));
+    let want = hot && hot.sel ? hot.sel : decodeURIComponent(location.hash.slice(1));
+    if (want.includes('=')) want = '';
     if (want && IDX.has(want)) { const i = IDX.get(want); reveal(i); select(i, { fly: 'zoom' }); }
     if (hot && hot.q) { q.value = hot.q; $('sbox').classList.toggle('has', true); }
+    API.ready = true;
+    document.dispatchEvent(new CustomEvent('leonida:ready'));
     if (!store.get('gta6map:seen2', false)) {
       setTimeout(() => { if (!document.body.classList.contains('sheet-open')) toast('Veja o ranking em “Mais procurados” e toque nos pinos'); }, 700);
       store.set('gta6map:seen2', true);
@@ -1221,6 +1270,49 @@ async function start(hot) {
     console.error(err);
   }
 }
+// ---------------------------------------------------------------- API para o módulo da galera
+function setMask(m, label) {
+  mask = m; maskLabel = label || '';
+  computeVis(); renderChips();
+  document.dispatchEvent(new CustomEvent('leonida:mask', { detail: { label: maskLabel } }));
+}
+function clearMask(quiet) {
+  mask = null; maskLabel = '';
+  if (!quiet) { computeVis(); renderChips(); }
+  document.dispatchEvent(new CustomEvent('leonida:mask', { detail: null }));
+}
+function setFoundMany(ids, on, stamp) {
+  let n = 0;
+  for (const id of ids) {
+    const i = IDX.get(id);
+    if (i == null || CATS[PC[i]].t !== 1) continue;
+    if (on && !(PF[i] & 128)) { PF[i] |= 128; found.add(id); if (stamp) foundAt[id] = Date.now(); n++; }
+    else if (!on && PF[i] & 128) { PF[i] &= ~128; found.delete(id); delete foundAt[id]; n++; }
+  }
+  if (!n) return 0;
+  store.set('gta6map:found', [...found]);
+  store.set('leonida:foundAt', foundAt);
+  computeVis(); refreshCounts();
+  if (sel >= 0) select(sel, { keepScroll: true, keepPulse: true });
+  document.dispatchEvent(new CustomEvent('leonida:found', { detail: { ids, on } }));
+  return n;
+}
+const API = window.LEONIDA = {
+  ready: false,
+  get N() { return N; }, get REC() { return REC; }, get STR() { return STR; }, get CATS() { return CATS; },
+  get PX() { return PX; }, get PY() { return PY; }, get PC() { return PC; }, get PF() { return PF; }, get PT() { return PT; },
+  get VIS() { return VIS; }, get IDX() { return IDX; }, get view() { return view; }, get W() { return W; }, get H() { return H; },
+  get sel() { return sel; }, get mask() { return mask; }, get TAGS() { return TAGS; },
+  found, foundAt, prefs, store, esc, norm, fmt, icon, tint, nameOf, areaOf, doneWord, variant,
+  sx, sy, wx, wy, toast, hideToast, flyTo, requestDraw, topInset, isWide,
+  select(i, opt) { reveal(i); select(i, Object.assign({ fly: 'zoom' }, opt)); },
+  refreshPin() { if (sel >= 0) select(sel, { keepScroll: true, keepPulse: true }); },
+  closePin, closeOthers, syncSheetClass, setMask, clearMask, setFoundMany,
+  addLayer(ly) { LAYERS.push(ly); requestDraw(); },
+  addSheet(name, el, close) { EXTRA_SHEETS.push({ name, el, close }); },
+  tapMode: null, cancelTapMode: null, onLongPress: null, onPinSheet: null, openGalera: null,
+};
+
 const hot = window.claude && window.claude.hot;
 if (hot) hot.snapshot(() => ({ view: { cx: view.cx, cy: view.cy, s: view.s }, sel: sel >= 0 ? REC[sel][9] : null, q: q.value }));
 if (hot && hot.ready) hot.ready((d) => start(d || {})); else start((hot && hot.data) || null);

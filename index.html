@@ -58,7 +58,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 </svg>
 
 <style>
-#map{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;background:#0d0926;cursor:grab;outline:none}
+#map{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;background:#0d0926;cursor:grab;outline:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#map.picking{cursor:crosshair}
 #map.drag{cursor:grabbing}
 #vig{position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(130% 95% at 50% 46%,transparent 58%,rgba(9,2,24,.62)),linear-gradient(180deg,rgba(12,4,30,.55),transparent 160px)}
 #top{position:fixed;inset:0 0 auto 0;z-index:5;display:flex;flex-direction:column;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 10px) max(12px,env(safe-area-inset-right,0px)) 0 max(12px,env(safe-area-inset-left,0px));pointer-events:none}
@@ -88,6 +89,10 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .chip[aria-pressed=true] small{color:#fff;opacity:.85}
 .chip.hot{background:linear-gradient(100deg,#2a0f47,#4a1450);box-shadow:0 0 0 1px rgba(255,210,63,.55),0 0 16px rgba(255,140,66,.45)}
 .chip.hot .dot{border-color:var(--yellow);color:var(--yellow);box-shadow:0 0 10px var(--yellow)}
+.chip.hot.gal{box-shadow:0 0 0 1px rgba(34,230,255,.55),0 0 16px rgba(34,230,255,.4)}
+.chip.hot.gal .dot{border-color:var(--cyan);color:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+#sub .chip[data-mask]{background:linear-gradient(100deg,#0bb7d6,#7a3cff);box-shadow:0 0 18px rgba(34,230,255,.5)}
+#sub .chip[data-mask] svg{color:#fff}
 .chip svg.more{width:16px;height:16px;margin:0 -4px 0 -2px;opacity:.75}
 #sub{display:none;padding-top:0}
 #sub .chip svg{width:16px;height:16px;color:var(--cyan)}
@@ -135,6 +140,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 body.sheet-open #ctrl,body.sheet-open #info{opacity:0;pointer-events:none}
 </style>
 <div id="ctrl">
+  <button class="btn" id="zhere" aria-label="Marcar onde estou no jogo"><svg class="i" viewBox="0 0 24 24"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></svg></button>
   <button class="btn" id="zin" aria-label="Aproximar"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
   <button class="btn" id="zout" aria-label="Afastar"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
   <button class="btn" id="zfit" aria-label="Ver o mapa inteiro"><svg class="i" viewBox="0 0 24 24"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15M9 3.236v15"/></svg></button>
@@ -267,6 +273,81 @@ body.sheet-open #ctrl,body.sheet-open #info{opacity:0;pointer-events:none}
 </section>
 
 <style>
+#galera{max-height:90%}
+@media (min-width:900px){#galera{left:auto;right:16px;top:16px;bottom:16px;max-height:none;width:440px}}
+.gcard{padding:14px;margin:0 0 12px;border-radius:18px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.gcard.hl{background:linear-gradient(135deg,rgba(34,230,255,.1),rgba(255,42,109,.1));box-shadow:inset 0 0 0 1px rgba(34,230,255,.4),0 0 20px rgba(34,230,255,.15)}
+.gcard h3{margin:0 0 6px;font:400 18px/1.2 var(--disp)}
+.gcard p{margin:6px 0;font-size:14.5px;line-height:1.45;color:var(--mute)}
+.gcard p b{color:var(--ink)}
+.gcard .acts{margin-top:10px}
+.gcard .act{height:42px;font-size:14.5px;padding:0 14px}
+.gnote{font-size:13px;color:var(--mute);margin:8px 2px}
+.grow{display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:8px 6px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer;color:var(--ink)}
+.grow:last-child{border-bottom:0}
+.grow .tx{flex:1;display:flex;flex-direction:column;line-height:1.25}
+.grow .tx b{font-weight:650;font-size:15px}
+.grow .tx span{font-size:13px;color:var(--mute)}
+.grow .num{font:400 20px/1 var(--disp);color:var(--ink);text-align:right}
+.grow .num small{display:block;font:500 11.5px/1.3 Archivo,system-ui,sans-serif;color:var(--mute);margin-top:2px}
+.ava{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font:400 17px/1 var(--disp);color:#12061f;background:var(--c);box-shadow:0 0 12px color-mix(in srgb,var(--c) 70%,transparent)}
+.ava.me{outline:2px solid #fff;outline-offset:2px}
+.medal{flex:none;width:22px;text-align:center;font:400 15px/1 var(--disp);color:var(--mute)}
+.medal.g1{color:#ffd23f}.medal.g2{color:#e6e6f0}.medal.g3{color:#ff9d5c}
+.fld{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.fld label{font-size:13px;color:var(--mute)}
+.fld input,.fld textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#0f0720;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px 12px;outline:none}
+.fld textarea{min-height:64px;resize:vertical}
+.fld input:focus,.fld textarea:focus{border-color:var(--pink);box-shadow:0 0 0 2px rgba(255,42,109,.3)}
+.sws{display:flex;flex-wrap:wrap;gap:10px}
+.sw2{width:34px;height:34px;border-radius:50%;border:0;background:var(--c);cursor:pointer;box-shadow:0 0 10px color-mix(in srgb,var(--c) 60%,transparent)}
+.sw2[aria-pressed=true]{outline:3px solid #fff;outline-offset:2px}
+.icsel{display:flex;flex-wrap:wrap;gap:8px}
+.icsel button{width:42px;height:42px;border-radius:12px;border:0;background:var(--panel2);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.icsel button[aria-pressed=true]{background:var(--sun);color:#fff}
+.icsel svg{width:20px;height:20px}
+.stat3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.stat3 button{border:0;border-radius:14px;padding:10px 6px;background:rgba(255,255,255,.05);color:var(--ink);cursor:pointer;text-align:center}
+.stat3 b{display:block;font:400 22px/1.1 var(--disp)}
+.stat3 span{display:block;font-size:12px;color:var(--mute);margin-top:3px}
+.timer{font:400 46px/1 var(--disp);letter-spacing:1px;text-align:center;margin:10px 0 4px;background:linear-gradient(180deg,#fff,#ff8cc6);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(255,42,109,.5))}
+.spin{font:400 20px/1.2 var(--disp);text-align:center;min-height:52px;display:grid;place-items:center;color:#fff}
+.gbanner{margin:-2px -2px 10px;border-radius:14px;overflow:hidden}
+.livedot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#7d6f93;margin-right:6px;vertical-align:1px}
+.livedot.on{background:var(--mint);box-shadow:0 0 8px var(--mint)}
+.livedot.wait{background:var(--yellow)}
+.gsteps{margin:8px 0 0;padding-left:20px;font-size:14px;line-height:1.5;color:var(--mute)}
+.gsteps b{color:var(--ink)}
+.gsteps li{margin:4px 0}
+details.gd summary{cursor:pointer;font-weight:650;font-size:14.5px;color:var(--cyan);margin-top:6px}
+.chiprow{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
+.chiprow .chip{height:36px;font-size:13.5px;padding:0 12px}
+.recados{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.recados h3{margin:0 0 8px;font:400 17px/1.2 var(--disp)}
+.rmsg{display:flex;gap:10px;margin:8px 0}
+.rmsg .ava{width:30px;height:30px;font-size:14px}
+.rmsg .tx{flex:1;font-size:14.5px;line-height:1.4}
+.rmsg .tx b{font-weight:650}
+.rmsg .tx small{display:block;color:var(--mute);font-size:12px}
+.rform{display:flex;gap:8px;margin-top:8px}
+.rform input{flex:1;font:inherit;font-size:16px;color:var(--ink);background:#0f0720;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:0 12px;height:44px;outline:none}
+.rform .act{height:44px}
+.galfound{margin-top:10px;font-size:14px;color:var(--mute)}
+.galfound b{color:var(--mint)}
+#modeBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);z-index:9;transform:translate(-50%,20px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:16px;padding:8px 8px 8px 16px;box-shadow:var(--sh),0 0 0 1px var(--cyan),0 0 22px rgba(34,230,255,.45);transition:opacity .2s,transform .2s;max-width:94vw}
+#modeBar.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#modeBar span{font-weight:650;font-size:14.5px}
+#modeBar button{height:38px;border:0;border-radius:12px;padding:0 12px;background:var(--panel2);color:var(--ink);font-weight:650;cursor:pointer}
+</style>
+<section class="sheet" id="galera" aria-label="Galera" aria-hidden="true">
+  <div class="grab" id="galGrab"><i></i></div>
+  <div class="lh"><h2 id="galTitle">Galera<span id="galSub">Jogue junto com os amigos</span></h2><button class="x" id="galClose" aria-label="Fechar"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <div class="tabs" id="gtabs" role="tablist"></div>
+  <div class="body" id="galBody"></div>
+</section>
+<div id="modeBar" role="status"><span id="modeTxt"></span><button id="modeCancel">Cancelar</button></div>
+
+<style>
 #toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 124px);z-index:20;transform:translate(-50%,-10px);opacity:0;pointer-events:none;background:var(--panel);color:var(--ink);font-size:14px;font-weight:600;padding:10px 16px;border-radius:12px;box-shadow:var(--sh),0 0 0 1px var(--pink),0 0 18px rgba(255,42,109,.5);transition:opacity .18s,transform .18s;max-width:min(92vw,440px);width:max-content;text-align:center;line-height:1.35}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #load{position:fixed;inset:0;z-index:30;overflow:hidden;background:#120828;color:#fff;transition:opacity .5s}
@@ -303,5 +384,6 @@ body.sheet-open #ctrl,body.sheet-open #info{opacity:0;pointer-events:none}
 <script src="js/art.js"></script>
 <script src="js/app.js"></script>
 <script src="js/pwa.js"></script>
+<script src="js/galera.js"></script>
 </body>
 </html>
