@@ -806,7 +806,7 @@ function savePrefs() { prefs.cats = CATS.filter((c, k) => enabled[k]).map((c) =>
 const CHIPS = [
   { id: 'all', label: 'Tudo', icon: 'map', color: '#22e6ff' },
   { id: 'rank', label: 'Mais procurados', icon: 'trophy', color: '#ffd23f', action: true },
-  { id: 'galera', label: 'Galera', icon: 'users', color: '#22e6ff', action: true },
+  { id: 'galera', label: 'Social', icon: 'users', color: '#22e6ff', action: true },
   { id: 'carro', label: 'Carros raros', cats: ['carro'] },
   { id: 'lendaria', label: 'Armas lendárias', cats: ['lendaria'] },
   { id: 'relogio', label: 'Relógios', cats: ['relogio'] },

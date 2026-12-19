@@ -322,6 +322,8 @@ body.sheet-open #ctrl,body.sheet-open #info{opacity:0;pointer-events:none}
 details.gd summary{cursor:pointer;font-weight:650;font-size:14.5px;color:var(--cyan);margin-top:6px}
 .chiprow{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
 .chiprow .chip{height:36px;font-size:13.5px;padding:0 12px}
+.chiprow.scroll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:6px -18px 4px;padding:2px 18px 6px}
+.chiprow.scroll::-webkit-scrollbar{display:none}
 .recados{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
 .recados h3{margin:0 0 8px;font:400 17px/1.2 var(--disp)}
 .rmsg{display:flex;gap:10px;margin:8px 0}
@@ -334,6 +336,37 @@ details.gd summary{cursor:pointer;font-weight:650;font-size:14.5px;color:var(--c
 .rform .act{height:44px}
 .galfound{margin-top:10px;font-size:14px;color:var(--mute)}
 .galfound b{color:var(--mint)}
+.phead{display:flex;align-items:center;gap:12px}
+.ava.emo{font-size:20px;line-height:1}
+.ava.big{width:72px;height:72px;font-size:32px}
+.ava.big.emo{font-size:36px}
+.stat3>div{border-radius:14px;padding:10px 6px;background:rgba(255,255,255,.05);text-align:center}
+.stat3>div b{display:block;font:400 22px/1.1 var(--disp)}
+.stat3>div span{display:block;font-size:12px;color:var(--mute);margin-top:3px}
+.badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px;margin-bottom:6px}
+.bdg{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:10px 6px;border-radius:14px;background:rgba(255,255,255,.04);opacity:.38;filter:grayscale(1)}
+.bdg.on{opacity:1;filter:none;background:linear-gradient(160deg,rgba(255,210,63,.14),rgba(255,42,109,.12));box-shadow:inset 0 0 0 1px rgba(255,210,63,.4)}
+.bdg span{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#140823;color:var(--yellow);box-shadow:0 0 12px rgba(255,210,63,.35)}
+.bdg span svg{width:20px;height:20px}
+.bdg b{font-size:12.5px;line-height:1.2}
+.bdg small{font-size:11px;color:var(--mute);line-height:1.2}
+.pbar{margin:10px 0}
+.pbar .pl{display:flex;align-items:center;gap:8px;font-size:14px}
+.pbar .pl svg{width:18px;height:18px}
+.pbar .pl b{flex:1;font-weight:650}
+.pbar .pl span:last-child{color:var(--mute);font-size:13px}
+.pbar .pt{height:7px;border-radius:7px;background:var(--panel2);overflow:hidden;margin-top:6px}
+.pbar .pt i{display:block;height:100%;border-radius:7px}
+.feed{display:flex;gap:10px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid var(--line)}
+.feed .ava{width:34px;height:34px;font-size:15px}
+.feed .ava.emo{font-size:18px}
+.feed .tx{flex:1;font-size:14.5px;line-height:1.4}
+.feed .tx a{color:var(--cyan);font-weight:650;cursor:pointer;text-decoration:none}
+.feed .tx small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+.fire{flex:none;height:34px;min-width:50px;padding:0 10px;border:0;border-radius:999px;background:var(--panel2);color:var(--ink);font-weight:650;font-size:14px;cursor:pointer}
+.fire.on{background:linear-gradient(100deg,#ff8c42,#ff2a6d);color:#fff;box-shadow:0 0 12px rgba(255,42,109,.5)}
+.icsel.emos button{font-size:21px}
+.icsel.emos button[aria-pressed=true]{outline:2px solid #fff;outline-offset:1px}
 #modeBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);z-index:9;transform:translate(-50%,20px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:16px;padding:8px 8px 8px 16px;box-shadow:var(--sh),0 0 0 1px var(--cyan),0 0 22px rgba(34,230,255,.45);transition:opacity .2s,transform .2s;max-width:94vw}
 #modeBar.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #modeBar span{font-weight:650;font-size:14.5px}
@@ -341,7 +374,7 @@ details.gd summary{cursor:pointer;font-weight:650;font-size:14.5px;color:var(--c
 </style>
 <section class="sheet" id="galera" aria-label="Galera" aria-hidden="true">
   <div class="grab" id="galGrab"><i></i></div>
-  <div class="lh"><h2 id="galTitle">Galera<span id="galSub">Jogue junto com os amigos</span></h2><button class="x" id="galClose" aria-label="Fechar"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <div class="lh"><h2 id="galTitle">Social<span id="galSub">Ranking, conquistas e rolês da galera</span></h2><button class="x" id="galClose" aria-label="Fechar"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
   <div class="tabs" id="gtabs" role="tablist"></div>
   <div class="body" id="galBody"></div>
 </section>

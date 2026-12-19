@@ -10,6 +10,8 @@ const { esc, fmt, icon, store } = A;
 const PUBLIC_URL = 'https://oveelhafps-bit.github.io/GTA6Map/';
 const COLORS = ['#ff2a6d', '#22e6ff', '#ffd23f', '#2dffb4', '#b14cff', '#ff8c42', '#4d9dff', '#ff6ec7'];
 const PIN_ICONS = ['star', 'flag', 'house', 'car', 'skull', 'heart', 'gem', 'users'];
+const EMOJIS = ['😎', '🌴', '🦩', '🚗', '🏍️', '💰', '👑', '🔫', '💀', '🐊', '🍹', '🎰', '🕶️', '🔥', '⭐', '🎮'];
+const okEmoji = (e) => (EMOJIS.includes(e) ? e : '');
 const inFrame = window.top !== window;
 const okColor = (c) => (COLORS.includes(c) ? c : COLORS[0]);
 const clampStr = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -19,8 +21,10 @@ const rid = (n = 10) => { const a = new Uint8Array(n); crypto.getRandomValues(a)
 const canvas = $('map');
 
 // ---------------------------------------------------------------- estado salvo no aparelho
-const me = Object.assign({ id: rid(10), nome: '', cor: COLORS[Math.floor(Math.random() * COLORS.length)], galera: '' }, store.get('leonida:me', {}));
+const me = Object.assign({ id: rid(10), nome: '', cor: COLORS[Math.floor(Math.random() * COLORS.length)], galera: '', emoji: '', frase: '' }, store.get('leonida:me', {}));
 me.cor = okColor(me.cor);
+me.emoji = okEmoji(me.emoji);
+me.frase = clampStr(me.frase, 60);
 if (!okId(me.id, 16)) me.id = rid(10);
 store.set('leonida:me', me);
 let friends = store.get('leonida:friends', []);
@@ -37,14 +41,17 @@ const saveFriends = () => store.set('leonida:friends', friends);
 const saveHunts = () => { store.set('leonida:hunts', hunts); store.set('leonida:huntCur', huntCur); };
 const savePins = () => { store.set('leonida:mypins', myPins); store.set('leonida:fpins', fPins); };
 let pending = null;      // link recebido esperando uma escolha
-let gtab = 'amigos';
+let gtab = 'social';
 let draft = null;        // pino em edição
-let openFriend = null;   // amigo aberto no placar
 let activeHunt = null;   // caçada mostrada no mapa
 let route = null;        // { start, stops: [i], km }
 let spin = null;         // resultado da roleta ainda não aceito
 let roleCat = 'tudo';
 let linkBox = '';
+let viewProfile = null;  // perfil aberto no Social
+let rankBy = 'total';
+let liveSetup = false;   // passo a passo do ao vivo aberto
+const myBadges = new Set(store.get('leonida:badges', []));
 
 // ---------------------------------------------------------------- utilidades
 const dist = (x0, y0, x1, y1) => Math.hypot(x1 - x0, y1 - y0);
@@ -58,13 +65,85 @@ const ago = (t) => {
   return `há ${Math.round(d / 1440)} dia${d >= 2880 ? 's' : ''}`;
 };
 const initial = (n) => esc((clampStr(n, 24)[0] || '?').toUpperCase());
-const ava = (nome, cor, isMe) => `<span class="ava${isMe ? ' me' : ''}" style="--c:${okColor(cor)}">${initial(nome)}</span>`;
+const ava = (nome, cor, isMe, emoji, big) => `<span class="ava${isMe ? ' me' : ''}${okEmoji(emoji) ? ' emo' : ''}${big ? ' big' : ''}" style="--c:${okColor(cor)}">${okEmoji(emoji) ? okEmoji(emoji) : initial(nome)}</span>`;
 const myName = () => me.nome || 'Você';
 const catOf = (i) => A.CATS[A.PC[i]];
 const trackable = (i) => catOf(i).t === 1;
 function weekStart() { const d = new Date(); const day = (d.getDay() + 6) % 7; d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - day); return d.getTime(); }
 const myCount = () => A.found.size;
 function weekCount() { const t0 = weekStart(); let n = 0; for (const k in A.foundAt) if (A.foundAt[k] >= t0 && A.found.has(k)) n++; return n; }
+
+// grupos do ranking, títulos e medalhas
+const GROUPS = [
+  { k: 'carro', n: 'Carros raros', cats: ['carro'], icon: 'car', c: '#ff3b6b' },
+  { k: 'lendaria', n: 'Armas lendárias', cats: ['lendaria'], icon: 'crosshair', c: '#ffb000' },
+  { k: 'relogio', n: 'Relógios', cats: ['relogio'], icon: 'watch', c: '#4d9dff' },
+  { k: 'missao', n: 'Missões', cats: ['missao', 'pedido'], icon: 'flag', c: '#c45bff' },
+  { k: 'animal', n: 'Animais lendários', cats: ['animal'], icon: 'paw-print', c: '#7dff6b' },
+  { k: 'easter', n: 'Segredos', cats: ['easter'], icon: 'egg', c: '#2dffb4' },
+  { k: 'colec', n: 'Colecionáveis', group: 'Colecionáveis', icon: 'layers', c: '#ffd23f' },
+  { k: 'ativ', n: 'Atividades', group: 'Atividades', icon: 'flag-triangle-right', c: '#22e6ff' },
+  { k: 'crime', n: 'Crime', group: 'Crime', icon: 'skull', c: '#ff4f5e' },
+];
+const TITLES = [[0, 'Turista'], [10, 'Malandro'], [50, 'Caçador'], [150, 'Chefão'], [500, 'Magnata'], [1500, 'Lenda de Leonida']];
+const titleOf = (n) => { let t = TITLES[0][1]; for (const [m, x] of TITLES) if (n >= m) t = x; return t; };
+const BADGES = [
+  { k: 'b1', n: 'Primeiro passo', d: 'Achou o primeiro item', icon: 'footprints', test: (c) => c.total >= 1 },
+  { k: 'b50', n: 'Caçador', d: '50 itens', icon: 'target', test: (c) => c.total >= 50 },
+  { k: 'b250', n: 'Veterano', d: '250 itens', icon: 'medal', test: (c) => c.total >= 250 },
+  { k: 'b1000', n: 'Lenda', d: '1.000 itens', icon: 'crown', test: (c) => c.total >= 1000 },
+  { k: 'car10', n: 'Garagem rara', d: '10 carros raros', icon: 'car', test: (c) => c.g.carro >= 10 },
+  { k: 'blind5', n: 'Blindão', d: '5 carros blindados', icon: 'shield', test: (c) => (c.t[1] || 0) >= 5 },
+  { k: 'arma10', n: 'Arsenal lendário', d: '10 armas lendárias', icon: 'crosshair', test: (c) => c.g.lendaria >= 10 },
+  { k: 'sil5', n: 'Silêncio mortal', d: '5 armas com silenciador', icon: 'volume-x', test: (c) => (c.t[8] || 0) >= 5 },
+  { k: 'rel10', n: 'Hora certa', d: '10 relógios de luxo', icon: 'watch', test: (c) => c.g.relogio >= 10 },
+  { k: 'ani5', n: 'Rei da selva', d: '5 animais lendários', icon: 'paw-print', test: (c) => c.g.animal >= 5 },
+  { k: 'egg25', n: 'Detetive', d: '25 segredos', icon: 'egg', test: (c) => c.g.easter >= 25 },
+  { k: 'mis10', n: 'Profissional', d: '10 missões', icon: 'flag', test: (c) => c.g.missao >= 10 },
+  { k: 'sem25', n: 'Semana de fogo', d: '25 itens numa semana', icon: 'flame', test: (c, p) => (p.w || 0) >= 25 },
+  { k: 'run1', n: 'Corredor', d: 'Fez um desafio da roleta', icon: 'timer', test: (c, p) => (p.ch || 0) >= 1 },
+];
+let GIDX = null, GTOT = null, TRACK_TOTAL = 0;
+function buildGroups() {
+  GIDX = new Int8Array(A.N).fill(-1); GTOT = GROUPS.map(() => 0); TRACK_TOTAL = 0;
+  for (let i = 0; i < A.N; i++) {
+    const c = catOf(i);
+    if (c.t !== 1) continue;
+    TRACK_TOTAL++;
+    const g = GROUPS.findIndex((G) => (G.cats ? G.cats.includes(c.k) : c.g === G.group));
+    if (g >= 0) { GIDX[i] = g; GTOT[g]++; }
+  }
+}
+const countsCache = new Map();
+function countsOf(set, key) {
+  if (key && countsCache.has(key)) return countsCache.get(key);
+  const c = { total: 0, g: {}, t: {} };
+  for (const G of GROUPS) c.g[G.k] = 0;
+  for (const id of set) {
+    const i = A.IDX.get(id);
+    if (i == null) continue;
+    c.total++;
+    const g = GIDX ? GIDX[i] : -1;
+    if (g >= 0) c.g[GROUPS[g].k]++;
+    const tg = A.PT[i];
+    if (tg) for (const b of [1, 2, 4, 8, 16, 32]) if (tg & b) c.t[b] = (c.t[b] || 0) + 1;
+  }
+  if (key) { countsCache.set(key, c); if (countsCache.size > 60) countsCache.delete(countsCache.keys().next().value); }
+  return c;
+}
+const badgesOf = (c, p) => BADGES.filter((b) => b.test(c, p));
+function checkBadges(announce) {
+  if (!GIDX) return;
+  const got = badgesOf(countsOf(A.found), { w: weekCount(), ch: records.length }).map((b) => b.k);
+  const fresh = got.filter((k) => !myBadges.has(k));
+  if (!fresh.length) return;
+  for (const k of fresh) myBadges.add(k);
+  store.set('leonida:badges', [...myBadges]);
+  if (!announce) return;
+  const B = BADGES.find((b) => b.k === fresh[fresh.length - 1]);
+  A.toast(`Medalha nova: ${B.n}!`);
+  for (const k of fresh) pushFeed({ y: 'b', b: k });
+}
 
 // conjuntos de itens viajam como posições numa lista fixa (ids em ordem alfabética)
 let ORDER = null, POS = null, CHK = '';
@@ -171,7 +250,7 @@ function clean(o) {
   const k = o.k;
   const base = { k, de: clampStr(o.de || o.n, 24), cor: okColor(o.cor), t: +o.t || Date.now(), c: typeof o.c === 'string' ? o.c.slice(0, 8) : '' };
   const okSet = (s) => (typeof s === 'string' && /^[A-Za-z0-9_-]*$/.test(s) && s.length <= 6000 ? s : '');
-  if (k === 'p') return Object.assign(base, { id: okId(o.id, 16) || rid(10), n: clampStr(o.n, 24) || 'Amigo', s: okSet(o.s), q: Math.max(0, +o.q | 0), w: Math.max(0, +o.w | 0) });
+  if (k === 'p') return Object.assign(base, { id: okId(o.id, 16) || rid(10), n: clampStr(o.n, 24) || 'Amigo', e: okEmoji(o.e), f: clampStr(o.f, 60), ch: Math.max(0, +o.ch | 0), s: okSet(o.s), q: Math.max(0, +o.q | 0), w: Math.max(0, +o.w | 0) });
   if (k === 'h') return Object.assign(base, { n: clampStr(o.n, 40) || 'Caçada', s: okSet(o.s) });
   if (k === 'm') {
     const p = (Array.isArray(o.p) ? o.p : []).slice(0, 150).map((a) => Array.isArray(a) && {
@@ -184,7 +263,7 @@ function clean(o) {
   if (k === 's') { const db = okDb(o.db), code = typeof o.code === 'string' && /^[a-z0-9]{16,40}$/.test(o.code) ? o.code : null; return db && code ? Object.assign(base, { db, code, g: clampStr(o.g, 30) }) : null; }
   return null;
 }
-const TAB_OF = { p: 'amigos', h: 'cacadas', m: 'pinos', d: 'desafio', s: 'aovivo' };
+const TAB_OF = { p: 'social', h: 'cacadas', m: 'pinos', d: 'desafio', s: 'social' };
 const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const onPhone = /iphone|ipad|ipod|android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let pendingRaw = '';
@@ -197,6 +276,7 @@ async function importPayload(payload) {
   if (!obj) { A.toast('Esse link não abriu. Peça para mandarem de novo.'); return; }
   if (obj.c && CHK && obj.c !== CHK && (obj.k === 'p' || obj.k === 'h')) obj.warn = true;
   pending = obj;
+  viewProfile = null;
   openGalera(TAB_OF[obj.k]);
 }
 function handleHash() {
@@ -214,7 +294,7 @@ function pastedLink(text) {
 
 // ---------------------------------------------------------------- painel
 const sheet = $('galera'), body = $('galBody');
-const TABS = [['perto', 'Perto de mim'], ['amigos', 'Amigos'], ['cacadas', 'Caçadas'], ['pinos', 'Pinos'], ['desafio', 'Desafio'], ['aovivo', 'Ao vivo'], ['perfil', 'Perfil']];
+const TABS = [['social', 'Social'], ['perfil', 'Perfil'], ['cacadas', 'Caçadas'], ['pinos', 'Pinos'], ['desafio', 'Desafio'], ['perto', 'Perto de mim']];
 function openGalera(tab) {
   if (tab) gtab = tab;
   A.closeOthers('galera'); A.hideToast();
@@ -242,7 +322,7 @@ $('galClose').onclick = closeGalera;
 }
 function render() {
   if (!sheet.classList.contains('open')) return;
-  $('galSub').textContent = me.galera ? `Galera ${me.galera}` : 'Jogue junto com os amigos';
+  $('galSub').textContent = me.galera ? `Galera ${me.galera}` : 'Ranking, conquistas e rolês da galera';
   const tabsEl = $('gtabs');
   tabsEl.innerHTML = TABS.map(([k, n]) => `<button class="tab" role="tab" aria-selected="${k === gtab}" data-tab="${k}">${n}</button>`).join('');
   const at = tabsEl.querySelector('[aria-selected=true]');
@@ -250,12 +330,12 @@ function render() {
   let h = '';
   if (linkBox) h += `<div class="gcard hl"><h3>Copie o link</h3><p>Não deu para copiar sozinho aqui. Segure o texto abaixo, copie e cole no grupo.</p><div class="fld"><textarea readonly id="gLinkBox">${esc(linkBox)}</textarea></div><div class="acts"><button class="act" data-act="linkbox-close">Fechar</button></div></div>`;
   if (!A.ready) h += '<p class="gnote">Carregando os locais…</p>';
-  else h += ({ perto: tabPerto, amigos: tabAmigos, cacadas: tabCacadas, pinos: tabPinos, desafio: tabDesafio, aovivo: tabAoVivo, perfil: tabPerfil })[gtab]();
+  else h += ({ social: tabSocial, perto: tabPerto, cacadas: tabCacadas, pinos: tabPinos, desafio: tabDesafio, perfil: tabPerfil })[gtab]();
   body.innerHTML = h;
   const lb = $('gLinkBox'); if (lb) { lb.focus(); lb.select(); }
   if (gtab === 'desafio' && chal) startTick(); else stopTick();
 }
-$('gtabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; gtab = b.dataset.tab; linkBox = ''; render(); body.scrollTop = 0; });
+$('gtabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; gtab = b.dataset.tab; linkBox = ''; viewProfile = null; render(); body.scrollTop = 0; });
 
 // ---------------------------------------------------------------- aba Perto de mim
 function nearList(limit) {
@@ -296,7 +376,7 @@ function tabPerto() {
 // ---------------------------------------------------------------- aba Amigos (placar e comparação)
 function players() {
   const map = new Map();
-  map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, q: myCount(), w: weekCount(), t: Date.now(), me: true });
+  map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, e: me.emoji, f: me.frase, ch: records.length, q: myCount(), w: weekCount(), t: Date.now(), v: Date.now(), me: true });
   for (const f of friends) if (f.id !== me.id) map.set(f.id, Object.assign({}, f, { saved: true }));
   const lp = liveData('jogadores');
   if (lp) for (const id in lp) {
@@ -304,10 +384,21 @@ function players() {
     const p = lp[id] || {};
     const old = map.get(id);
     const t = +p.t || 0;
-    if (old && old.t > t) { old.live = true; continue; }
-    map.set(id, { id, nome: clampStr(p.nome, 24) || 'Amigo', cor: okColor(p.cor), q: Math.max(0, +p.n | 0), w: t >= weekStart() ? Math.max(0, +p.w | 0) : 0, s: typeof p.s === 'string' ? p.s : '', t, live: true, saved: !!old });
+    if (old && old.t > t) { old.live = true; old.v = +p.v || 0; continue; }
+    map.set(id, {
+      id, nome: clampStr(p.nome, 24) || 'Amigo', cor: okColor(p.cor), e: okEmoji(p.e), f: clampStr(p.f, 60), ch: Math.max(0, +p.ch | 0),
+      q: Math.max(0, +p.n | 0), w: t >= weekStart() ? Math.max(0, +p.w | 0) : 0, s: typeof p.s === 'string' ? p.s : '', t, v: +p.v || 0, live: true, saved: !!old,
+    });
   }
   return [...map.values()].sort((a, b) => b.q - a.q || b.w - a.w);
+}
+const online = (p) => p.me || (p.v && Date.now() - p.v < 150000);
+function statsOf(p) {
+  if (p.me) return countsOf(A.found);
+  if (p.s) return countsOf(setOf(p.s), p.s);
+  const c = { total: p.q, g: {}, t: {} };
+  for (const G of GROUPS) c.g[G.k] = 0;
+  return c;
 }
 function compareCounts(s) {
   const theirs = setOf(s), mine = A.found;
@@ -323,38 +414,125 @@ function compareBlock(p, s) {
     <button data-act="mask-both" data-s="${esc(s)}" data-n="${esc(p.nome)}"><b>${fmt(c.both)}</b><span>vocês dois</span></button>
   </div><p class="gnote">Toque num número para ver esses itens no mapa.</p>`;
 }
-function tabAmigos() {
+const RANK_BY = [['total', 'Total'], ['semana', 'Semana'], ['carro', 'Carros'], ['lendaria', 'Armas'], ['relogio', 'Relógios'], ['colec', 'Colecionáveis'], ['easter', 'Segredos'], ['missao', 'Missões'], ['animal', 'Animais']];
+const metric = (p, st) => (rankBy === 'total' ? st.total : rankBy === 'semana' ? p.w || 0 : st.g[rankBy] || 0);
+function tabSocial() {
+  if (viewProfile) { const h = profileView(viewProfile); if (h) return h; viewProfile = null; }
   let h = '';
   if (pending && pending.k === 'p') {
     const p = pending, own = p.id === me.id;
-    h += `<div class="gcard hl"><h3>${own ? 'Seu progresso de outro aparelho' : esc(p.n) + ' mandou o progresso'}</h3>
+    h += `<div class="gcard hl"><div class="phead">${ava(p.n, p.cor, false, p.e)}<div><h3 style="margin:0">${own ? 'Seu progresso de outro aparelho' : esc(p.n) + ' mandou o progresso'}</h3>${p.f && !own ? `<p style="margin:2px 0 0">“${esc(p.f)}”</p>` : ''}</div></div>
       <p><b>${fmt(p.q)}</b> itens encontrados${p.warn ? '. Esse link veio de outra versão do mapa, então pode ter pequenas diferenças.' : '.'}</p>
       ${compareBlock({ nome: own ? 'lá' : p.n }, p.s)}
-      <div class="acts">${own ? '' : `<button class="act primary" data-act="friend-save">${icon('trophy')}Salvar no placar</button>`}
+      <div class="acts">${own ? '' : `<button class="act primary" data-act="friend-save">${icon('trophy')}Pôr no ranking</button>`}
       <button class="act${own ? ' primary' : ''}" data-act="friend-merge">${icon('check')}${own ? 'Juntar ao progresso deste aparelho' : 'É meu: juntar ao meu progresso'}</button>
       <button class="act" data-act="pending-clear">Ignorar</button></div>${appNote()}</div>`;
   }
+  if (pending && pending.k === 's') {
+    h += inFrame ? '' : `<div class="gcard hl"><h3>${esc(pending.de || 'Um amigo')} te chamou para o social ao vivo${pending.g ? ' da galera ' + esc(pending.g) : ''}</h3><p>No ao vivo, o ranking, as conquistas e os recados de todo mundo aparecem na hora.</p>
+      <div class="acts"><button class="act primary" data-act="sala-join">${icon('wifi')}Entrar</button><button class="act" data-act="pending-clear">Agora não</button></div>${appNote()}</div>`;
+  }
   const ps = players();
   const meP = ps.find((p) => p.me);
-  h += `<div class="gcard"><div style="display:flex;align-items:center;gap:12px">${ava(myName(), me.cor, true)}<div style="flex:1"><h3 style="margin:0">${esc(myName())}</h3><p style="margin:2px 0 0">${fmt(meP.q)} encontrados · ${fmt(meP.w)} nesta semana</p></div></div>
-    ${me.nome ? '' : '<p>Coloque seu apelido em <b>Perfil</b> para a galera saber quem é quem.</p>'}
-    <div class="acts"><button class="act primary" data-act="share-progress">${icon('share-2')}Mandar meu progresso</button></div></div>`;
+  const myStats = statsOf(meP);
+  const pos = ps.slice().sort((a, b) => b.q - a.q).findIndex((p) => p.me) + 1;
+  h += `<div class="gcard"><div class="phead">${ava(myName(), me.cor, true, me.emoji)}<div style="flex:1"><h3 style="margin:0">${esc(myName())}</h3><p style="margin:2px 0 0">${esc(titleOf(myStats.total))}${ps.length > 1 ? ` · ${pos}º da galera` : ''}</p></div>
+      <button class="mini" data-act="profile" data-id="${esc(me.id)}">Ver perfil</button></div>
+    <div class="stat3"><button data-act="profile" data-id="${esc(me.id)}"><b>${fmt(myStats.total)}</b><span>encontrados</span></button><button data-act="profile" data-id="${esc(me.id)}"><b>${fmt(meP.w)}</b><span>nesta semana</span></button><button data-act="profile" data-id="${esc(me.id)}"><b>${fmt(myBadges.size)}</b><span>medalhas</span></button></div>
+    ${me.nome ? '' : `<p>Escolha seu nick em <b>Perfil</b> para aparecer certinho no ranking.</p>`}
+    <div class="acts"><button class="act primary" data-act="share-progress">${icon('share-2')}Mandar meu progresso</button>${me.nome ? '' : `<button class="act" data-act="go-perfil">${icon('user')}Escolher nick</button>`}</div></div>`;
+  h += liveCard();
+  h += '<div class="grp"><h3>Ranking da galera</h3></div>';
+  h += `<div class="chiprow scroll">${RANK_BY.map(([k, n]) => `<button class="chip" data-act="rank-by" data-k="${k}" aria-pressed="${k === rankBy}">${n}</button>`).join('')}</div>`;
+  const rows = ps.map((p) => { const st = statsOf(p); return { p, st, v: metric(p, st) }; }).sort((a, b) => b.v - a.v || b.st.total - a.st.total);
+  rows.forEach(({ p, st, v }, k) => {
+    const sub = [titleOf(st.total), online(p) && !p.me ? '<span class="livedot on"></span>online' : p.me ? '' : p.live ? 'visto ' + ago(p.v || p.t) : 'atualizado ' + ago(p.t)].filter(Boolean).join(' · ');
+    h += `<button class="grow" data-act="profile" data-id="${esc(p.id)}"><span class="medal g${k + 1}">${k + 1}º</span>${ava(p.nome, p.cor, p.me, p.e)}
+      <span class="tx"><b>${esc(p.nome)}${p.me ? ' (você)' : ''}</b><span>${sub}</span></span>
+      <span class="num">${fmt(v)}<small>${rankBy === 'semana' ? 'na semana' : rankBy === 'total' ? fmt(p.w || 0) + ' na semana' : 'itens'}</small></span></button>`;
+  });
+  if (ps.length < 2) h += `<p class="gnote">Só você por enquanto. Mande seu progresso no grupo e peça para cada um mandar o dele${sala ? '' : ', ou ligue o ao vivo para o ranking se atualizar sozinho'}.</p>`;
+  if (sala && live.status === 'on') h += feedSection(null, 25);
   h += `<div class="gcard"><h3>Recebeu um link?</h3><p>Se abriu no navegador em vez do app, copie o link e cole aqui.</p>
     <div class="rform"><input id="gPaste" placeholder="Cole o link aqui" autocomplete="off" inputmode="url"><button class="act" data-act="paste">Abrir</button></div></div>`;
-  h += '<div class="grp"><h3>Placar da galera</h3></div>';
-  if (ps.length < 2) h += `<p class="gnote">Ainda não tem ninguém. Mande seu progresso no grupo e peça para cada um mandar o dele${sala ? '' : ', ou ligue a sala ao vivo'}.</p>`;
-  ps.forEach((p, k) => {
-    h += `<button class="grow" data-act="friend-open" data-id="${esc(p.id)}"><span class="medal g${k + 1}">${k + 1}º</span>${ava(p.nome, p.cor, p.me)}
-      <span class="tx"><b>${esc(p.nome)}${p.me ? ' (você)' : ''}</b><span>${p.live ? '<span class="livedot on"></span>ao vivo · ' : ''}${p.me ? 'agora' : 'atualizado ' + ago(p.t)}</span></span>
-      <span class="num">${fmt(p.q)}<small>${fmt(p.w)} na semana</small></span></button>`;
-    if (openFriend === p.id && !p.me) {
-      const s = p.s || '';
-      h += `<div class="gcard">${s ? compareBlock(p, s) : '<p>Sem detalhes do progresso dessa pessoa ainda.</p>'}
-        <div class="acts">${p.saved ? `<button class="act warn" data-act="friend-del" data-id="${esc(p.id)}">${icon('trash-2')}Tirar do placar</button>` : ''}</div></div>`;
-    }
-  });
-  h += '<p class="gnote">O placar de quem mandou link atualiza quando a pessoa manda um link novo. Na sala ao vivo atualiza sozinho.</p>';
   return h;
+}
+function profileView(id) {
+  const p = players().find((x) => x.id === id);
+  if (!p) return '';
+  const st = statsOf(p);
+  const got = badgesOf(st, p);
+  const gotK = new Set(got.map((b) => b.k));
+  const pct = TRACK_TOTAL ? ((100 * st.total) / TRACK_TOTAL) : 0;
+  const status = p.me ? 'você' : online(p) ? '<span class="livedot on"></span>online agora' : p.live ? 'visto ' + ago(p.v || p.t) : 'atualizado ' + ago(p.t);
+  let h = `<button class="mini" data-act="profile-back">‹ Voltar ao ranking</button>
+    <div class="gcard hl" style="margin-top:10px"><div class="phead">${ava(p.nome, p.cor, p.me, p.e, true)}<div style="flex:1"><h3 style="margin:0;font-size:24px">${esc(p.nome)}</h3>
+      <p style="margin:3px 0 0"><b>${esc(titleOf(st.total))}</b> · ${status}</p>${p.f ? `<p style="margin:4px 0 0">“${esc(p.f)}”</p>` : ''}</div></div>
+    <div class="stat3"><div><b>${fmt(st.total)}</b><span>encontrados</span></div><div><b>${fmt(p.w || 0)}</b><span>na semana</span></div><div><b>${pct < 10 ? pct.toFixed(1).replace('.', ',') : Math.round(pct)}%</b><span>do mapa</span></div></div>
+    ${p.me ? `<div class="acts"><button class="act" data-act="go-perfil">${icon('pencil')}Editar perfil</button><button class="act" data-act="share-progress">${icon('share-2')}Mandar meu progresso</button></div>` : ''}</div>`;
+  h += `<div class="grp"><h3>Medalhas</h3><span class="gnote" style="margin:0">${got.length} de ${BADGES.length}</span></div><div class="badges">`;
+  h += BADGES.map((b) => `<div class="bdg${gotK.has(b.k) ? ' on' : ''}" title="${esc(b.d)}"><span>${icon(b.icon)}</span><b>${esc(b.n)}</b><small>${esc(b.d)}</small></div>`).join('') + '</div>';
+  h += '<div class="grp"><h3>Progresso</h3></div>';
+  if (!p.me && !p.s) h += '<p class="gnote">Ainda sem detalhes. Quando essa pessoa mandar o progresso ou entrar no ao vivo, aparece aqui.</p>';
+  else h += GROUPS.map((G, k) => {
+    const n = st.g[G.k] || 0, tot = GTOT[k] || 1;
+    return `<div class="pbar"><div class="pl"><span style="color:${G.c}">${icon(G.icon)}</span><b>${esc(G.n)}</b><span>${fmt(n)} de ${fmt(tot)}</span></div><div class="pt"><i style="width:${Math.min(100, (100 * n) / tot).toFixed(1)}%;background:${G.c};box-shadow:0 0 8px ${G.c}"></i></div></div>`;
+  }).join('');
+  if (!p.me && p.s) h += `<div class="grp"><h3>Você e ${esc(p.nome)}</h3></div>${compareBlock(p, p.s)}`;
+  if (sala && live.status === 'on') h += feedSection(p.id, 12);
+  if (!p.me && p.saved) h += `<div class="acts" style="margin-top:14px"><button class="act warn" data-act="friend-del" data-id="${esc(p.id)}">${icon('trash-2')}Tirar do ranking</button></div>`;
+  return h;
+}
+function feedEvents(byId, limit) {
+  const f = liveData('feed');
+  if (!f) return [];
+  return Object.entries(f).map(([key, e]) => Object.assign({ key }, e || {}))
+    .filter((e) => okId(e.de, 16) && (!byId || e.de === byId) && okId(e.key, 30))
+    .sort((a, b) => (+b.t || 0) - (+a.t || 0)).slice(0, limit);
+}
+function feedRow(e) {
+  let txt = '';
+  const pinLink = (pid) => { const i = A.IDX.get(pid); return i == null ? null : `<a data-act="pin" data-i="${i}">${esc(A.nameOf(i))}</a>`; };
+  if (e.y === 'f') { const l = pinLink(e.i); if (!l) return ''; txt = `achou ${l}`; }
+  else if (e.y === 'c') { const l = pinLink(e.i); if (!l) return ''; txt = `fez o desafio ${l} em <b>${fmtTime(+e.ms || 0)}</b>`; }
+  else if (e.y === 'b') { const B = BADGES.find((x) => x.k === e.b); if (!B) return ''; txt = `ganhou a medalha <b>${esc(B.n)}</b>`; }
+  else return '';
+  const r = e.r && typeof e.r === 'object' ? Object.keys(e.r).filter((k) => okId(k, 16)) : [];
+  const mine = r.includes(me.id);
+  return `<div class="feed">${ava(e.nome, e.cor, e.de === me.id, e.e)}<div class="tx"><b>${esc(clampStr(e.nome, 24) || 'Amigo')}</b> ${txt}<small>${ago(+e.t || 0)}</small></div>
+    <button class="fire${mine ? ' on' : ''}" data-act="react" data-ev="${esc(e.key)}" aria-label="Mandar fogo">🔥${r.length ? ' ' + r.length : ''}</button></div>`;
+}
+function feedSection(byId, limit) {
+  const ev = feedEvents(byId, limit);
+  return `<div class="grp"><h3>${byId ? 'Últimas conquistas' : 'O que a galera anda fazendo'}</h3></div>` +
+    (ev.length ? ev.map(feedRow).join('') : '<p class="gnote">Nada ainda. Quando alguém marcar um item, ganhar medalha ou fizer um desafio, aparece aqui.</p>');
+}
+function liveCard() {
+  if (inFrame) return '<div class="gcard"><h3>Social ao vivo</h3><p>O ranking ao vivo funciona no app do GitHub: <b>oveelhafps-bit.github.io/GTA6Map</b>.</p></div>';
+  if (sala) {
+    const lp = liveData('jogadores') || {};
+    const n = Object.keys(lp).length;
+    const on = players().filter((p) => p.live && online(p)).length + 1;
+    const st = live.status === 'on' ? `<span class="livedot on"></span>Ao vivo · ${fmt(on)} online · ${fmt(n)} na sala` : live.status === 'err' ? '<span class="livedot"></span>' + esc(live.err) : '<span class="livedot wait"></span>Conectando…';
+    return `<div class="gcard${live.status === 'on' ? ' hl' : ''}"><h3>Social ao vivo${sala.g ? ' · ' + esc(sala.g) : ''}</h3><p>${st}</p>
+      <div class="acts"><button class="act primary" data-act="sala-invite">${icon('share-2')}Chamar a galera</button>${live.status === 'err' ? `<button class="act" data-act="sala-retry">${icon('wifi')}Tentar de novo</button>` : ''}<button class="act warn" data-act="sala-leave">${icon('wifi-off')}Sair</button></div></div>`;
+  }
+  let h = `<div class="gcard"><h3>Ranking que se atualiza sozinho</h3><p>Hoje o ranking muda quando cada um manda o link do progresso. Ligando o ao vivo, ele atualiza na hora, mostra quem está online, as conquistas da galera e os recados nos pinos.</p>`;
+  if (!liveSetup) return h + `<div class="acts"><button class="act primary" data-act="live-setup">${icon('wifi')}Ligar o ao vivo</button></div></div>`;
+  h += `<p>Precisa de um banco grátis do Firebase, criado uma vez por alguém da galera. Leva uns 5 minutos.</p>
+    <ol class="gsteps">
+      <li>Abra <b>console.firebase.google.com</b> com uma conta Google e toque em <b>Criar projeto</b>. Pode desligar o Google Analytics.</li>
+      <li>No menu, abra <b>Realtime Database</b> e toque em <b>Criar banco de dados</b>. Escolha um local e o <b>modo bloqueado</b>.</li>
+      <li>Na aba <b>Regras</b>, apague tudo, cole as regras do botão abaixo e toque em <b>Publicar</b>.</li>
+      <li>Na aba <b>Dados</b>, copie o endereço que aparece em cima (termina em <b>firebaseio.com</b> ou <b>firebasedatabase.app</b>) e cole aqui.</li>
+    </ol>
+    <div class="acts"><button class="act" data-act="rules-copy">${icon('copy')}Copiar as regras</button></div>
+    <div class="fld"><label for="gDb">Endereço do banco</label><input id="gDb" placeholder="https://nome-default-rtdb.firebaseio.com" autocomplete="off" inputmode="url"></div>
+    <div class="fld"><label for="gGal">Nome da galera</label><input id="gGal" maxlength="30" value="${esc(me.galera)}" placeholder="Ex.: Os de Vice"></div>
+    <div class="acts"><button class="act primary" data-act="sala-create">${icon('wifi')}Criar e entrar</button></div>
+    <p class="gnote">Depois é só tocar em “Chamar a galera” e mandar o convite no grupo. O código é sorteado e só vai no convite.</p>`;
+  if (rulesShown) h += `<div class="fld"><label>Regras (copie tudo)</label><textarea readonly id="gRules" style="min-height:200px;font-family:ui-monospace,monospace;font-size:12px">${esc(RULES)}</textarea></div>`;
+  return h + '</div>';
 }
 
 // ---------------------------------------------------------------- aba Caçadas e rota
@@ -603,6 +781,9 @@ function finishChallenge() {
   const ms = Date.now() - chal.t0, id = chal.id, rival = chal.rival;
   records.push({ id, ms, t: Date.now() }); records = records.slice(-200); store.set('leonida:records', records);
   chal = null; store.set('leonida:chal', null);
+  pushFeed({ y: 'c', i: id, ms });
+  checkBadges(true);
+  publishMeSoon();
   let msg = `Desafio concluído em ${fmtTime(ms)}!`;
   if (rival) msg = ms < rival.ms ? `${fmtTime(ms)}: você bateu o tempo de ${rival.nome}!` : `${fmtTime(ms)}: ${rival.nome} ainda ganha (${fmtTime(rival.ms)}).`;
   A.toast(msg);
@@ -611,10 +792,14 @@ function finishChallenge() {
 }
 document.addEventListener('leonida:found', (e) => {
   const d = e.detail || {};
-  if (chal && d.on && (d.ids || []).includes(chal.id)) finishChallenge();
+  const ids = d.ids || [];
+  const target = chal && d.on && ids.includes(chal.id) ? chal.id : null;
+  if (d.on && ids.length <= 3) for (const id of ids) if (id !== target) pushFeed({ y: 'f', i: id });
+  if (target) finishChallenge();
   if (activeHunt) { const hu = huntById(activeHunt); if (hu) { route = computeRoute(hu); A.requestDraw(); } }
+  if (d.on) checkBadges(true);
   publishMeSoon();
-  if (sheet.classList.contains('open') && gtab !== 'pinos' && gtab !== 'perfil') render();
+  if (sheet.classList.contains('open') && gtab !== 'pinos' && gtab !== 'perfil' && !typing()) render();
 });
 
 // ---------------------------------------------------------------- aba Ao vivo (Firebase Realtime Database pela API REST)
@@ -634,7 +819,8 @@ const RULES = `{
         ".write": "$sala.length >= 16",
         "jogadores": { "$id": { ".validate": "newData.hasChildren(['nome', 't']) && newData.child('nome').isString() && newData.child('nome').val().length <= 24" } },
         "pinos": { "$id": { ".validate": "newData.hasChildren(['nome', 'x', 'y']) && newData.child('x').isNumber() && newData.child('y').isNumber()" } },
-        "recados": { "$pino": { "$msg": { ".validate": "newData.hasChildren(['txt', 'nome', 't']) && newData.child('txt').isString() && newData.child('txt').val().length <= 200" } } }
+        "recados": { "$pino": { "$msg": { ".validate": "newData.hasChildren(['txt', 'nome', 't']) && newData.child('txt').isString() && newData.child('txt').val().length <= 200" } } },
+        "feed": { "$ev": { ".validate": "newData.hasChildren(['de', 't'])" } }
       }
     }
   }
@@ -651,11 +837,12 @@ function setPath(parts, val) {
   if (val === null) delete o[last]; else o[last] = val;
 }
 let liveRenderT = 0;
+const typing = () => { const a = document.activeElement; return a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); };
 function onLive() {
   clearTimeout(liveRenderT);
   liveRenderT = setTimeout(() => {
     A.requestDraw();
-    if (sheet.classList.contains('open') && (gtab === 'aovivo' || gtab === 'amigos' || (gtab === 'pinos' && !draft))) render();
+    if (sheet.classList.contains('open') && !typing() && (gtab === 'social' || (gtab === 'pinos' && !draft))) render();
     updateRecados();
   }, 150);
 }
@@ -678,58 +865,52 @@ function liveStart() {
   es.addEventListener('cancel', denied);
   es.addEventListener('auth_revoked', denied);
   es.onerror = () => { if (live.status === 'on') { live.status = 'wait'; onLive(); } };
-  publishMe(); publishAllPins();
+  publishMe(); publishAllPins(); heartbeat(true);
 }
 function liveStop(keepStatus) {
   if (live.es) { live.es.close(); live.es = null; }
+  heartbeat(false);
   if (!keepStatus) { live.status = 'off'; live.data = null; }
 }
-async function liveSend(path, val) {
+async function liveSend(path, val, method) {
   if (!sala || inFrame) return false;
+  const m = method || (val === null ? 'DELETE' : 'PUT');
   try {
-    const r = await fetch(liveBase() + path + '.json', { method: val === null ? 'DELETE' : 'PUT', body: val === null ? undefined : JSON.stringify(val) });
+    const r = await fetch(liveBase() + path + '.json', { method: m, body: m === 'DELETE' ? undefined : JSON.stringify(val) });
     if (!r.ok && live.status !== 'err') { live.status = 'err'; live.err = 'O banco recusou a gravação. Confira as regras.'; onLive(); }
     return r.ok;
   } catch (e) { return false; }
 }
-function publishMe() { if (sala) liveSend('/jogadores/' + me.id, { nome: myName(), cor: me.cor, n: myCount(), w: weekCount(), s: ORDER ? packSet([...A.found]) : '', t: Date.now() }); }
+function publishMe() {
+  if (sala) liveSend('/jogadores/' + me.id, { nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: Date.now() });
+}
+function pushFeed(ev) {
+  if (!sala || inFrame) return;
+  const key = Date.now().toString(36) + rid(4);
+  const full = Object.assign({ de: me.id, nome: myName(), cor: me.cor, e: me.emoji || '', t: Date.now() }, ev);
+  setPath(['feed', key], full);
+  onLive();
+  liveSend('/feed/' + key, full);
+  const f = liveData('feed');
+  const keys = f ? Object.keys(f) : [];
+  if (keys.length > 150) {
+    keys.sort((a, b) => (+(f[a] || {}).t || 0) - (+(f[b] || {}).t || 0));
+    const del = {};
+    for (const k of keys.slice(0, keys.length - 120)) { del[k] = null; delete f[k]; }
+    liveSend('/feed', del, 'PATCH');
+  }
+}
+let beat = 0;
+function heartbeat(on) {
+  clearInterval(beat); beat = 0;
+  if (!on || !sala || inFrame) return;
+  beat = setInterval(() => { if (document.visibilityState === 'visible') liveSend('/jogadores/' + me.id + '/v', Date.now()); }, 60000);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && sala && live.status === 'on') liveSend('/jogadores/' + me.id + '/v', Date.now()); });
 let pubT = 0;
 function publishMeSoon() { if (!sala) return; clearTimeout(pubT); pubT = setTimeout(publishMe, 1500); }
 const pinPayload = (p) => ({ nome: p.nome, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, cor: p.cor, ic: p.ic, nota: p.nota || '', de: me.id, deNome: myName(), deCor: me.cor, t: Date.now() });
 function publishAllPins() { if (sala) for (const p of myPins) liveSend('/pinos/' + p.id, pinPayload(p)); }
-function tabAoVivo() {
-  let h = '';
-  if (inFrame) return '<div class="gcard"><h3>Sala ao vivo</h3><p>A sala ao vivo funciona no app do GitHub. Abra <b>oveelhafps-bit.github.io/GTA6Map</b> no celular para usar.</p></div>';
-  if (pending && pending.k === 's') {
-    h += `<div class="gcard hl"><h3>${esc(pending.de || 'Um amigo')} te chamou para a sala${pending.g ? ' da galera ' + esc(pending.g) : ''}</h3><p>Na sala, o progresso, os pinos e os recados de todo mundo aparecem na hora.</p>
-      <div class="acts"><button class="act primary" data-act="sala-join">${icon('wifi')}Entrar na sala</button><button class="act" data-act="pending-clear">Agora não</button></div>${appNote()}</div>`;
-  }
-  if (sala) {
-    const n = Object.keys(liveData('jogadores') || {}).length;
-    const st = live.status === 'on' ? '<span class="livedot on"></span>Conectado' : live.status === 'err' ? '<span class="livedot"></span>' + esc(live.err) : '<span class="livedot wait"></span>Conectando…';
-    h += `<div class="gcard${live.status === 'on' ? ' hl' : ''}"><h3>Sala${sala.g ? ' da galera ' + esc(sala.g) : ' ao vivo'}</h3><p>${st}${live.status === 'on' ? ` · ${fmt(n)} ${n === 1 ? 'pessoa' : 'pessoas'} na sala` : ''}</p>
-      <p>Seu progresso e seus pinos vão para a sala sozinhos. Para deixar um recado, abra qualquer pino e escreva lá embaixo.</p>
-      <div class="acts"><button class="act primary" data-act="sala-invite">${icon('share-2')}Chamar a galera</button>${live.status === 'err' ? `<button class="act" data-act="sala-retry">${icon('wifi')}Tentar de novo</button>` : ''}<button class="act warn" data-act="sala-leave">${icon('wifi-off')}Sair da sala</button></div></div>`;
-    const ps = players().filter((p) => p.live || p.me);
-    h += '<div class="grp"><h3>Na sala</h3></div>' + ps.map((p, k) => `<div class="grow"><span class="medal g${k + 1}">${k + 1}º</span>${ava(p.nome, p.cor, p.me)}<span class="tx"><b>${esc(p.nome)}${p.me ? ' (você)' : ''}</b><span>${p.me ? 'agora' : ago(p.t)}</span></span><span class="num">${fmt(p.q)}<small>${fmt(p.w)} na semana</small></span></div>`).join('');
-    return h;
-  }
-  h += `<div class="gcard"><h3>Sala ao vivo</h3><p>Com a sala, quando alguém marca um item, o placar da semana, os pinos e os recados atualizam na hora para todo mundo.</p>
-    <p>Precisa de um banco grátis do Firebase, criado uma vez por alguém da galera. Leva uns 5 minutos.</p>
-    <details class="gd"><summary>Como criar o banco grátis</summary><ol class="gsteps">
-      <li>Abra <b>console.firebase.google.com</b> com uma conta Google e toque em <b>Criar projeto</b>. Pode desligar o Google Analytics.</li>
-      <li>No menu, abra <b>Realtime Database</b> e toque em <b>Criar banco de dados</b>. Escolha um local e o <b>modo bloqueado</b>.</li>
-      <li>Na aba <b>Regras</b>, apague tudo, cole as regras do botão abaixo e toque em <b>Publicar</b>.</li>
-      <li>Na aba <b>Dados</b>, copie o endereço que aparece em cima (termina em <b>firebaseio.com</b> ou <b>firebasedatabase.app</b>) e cole aqui.</li>
-    </ol></details>
-    <div class="acts"><button class="act" data-act="rules-copy">${icon('copy')}Copiar as regras</button></div>
-    <div class="fld"><label for="gDb">Endereço do banco</label><input id="gDb" placeholder="https://nome-default-rtdb.firebaseio.com" autocomplete="off" inputmode="url"></div>
-    <div class="fld"><label for="gGal">Nome da galera</label><input id="gGal" maxlength="30" value="${esc(me.galera)}" placeholder="Ex.: Os de Vice"></div>
-    <div class="acts"><button class="act primary" data-act="sala-create">${icon('wifi')}Criar sala</button></div>
-    <p class="gnote">O código da sala é sorteado e só vai no convite. Quem não tem o convite não vê nada.</p></div>`;
-  if (rulesShown) h += `<div class="gcard"><h3>Regras do banco</h3><p>Copie este texto inteiro e cole na aba Regras do Firebase.</p><div class="fld"><textarea readonly id="gRules" style="min-height:220px;font-family:ui-monospace,monospace;font-size:12px">${esc(RULES)}</textarea></div></div>`;
-  return h;
-}
 let rulesShown = false;
 function joinSala(s) {
   sala = { db: s.db, code: s.code, g: s.g || '' };
@@ -809,14 +990,16 @@ A.onPinSheet = (i, pinBody) => {
 
 // ---------------------------------------------------------------- aba Perfil
 function tabPerfil() {
-  return `<div class="gcard"><h3>Você</h3>
-    <div class="fld"><label for="gNome">Seu apelido</label><input id="gNome" maxlength="24" value="${esc(me.nome)}" placeholder="Como a galera te chama"></div>
+  return `<div class="gcard"><div class="phead">${ava(myName(), me.cor, true, me.emoji, true)}<div><h3 style="margin:0">${esc(myName())}</h3><p style="margin:2px 0 0">${esc(titleOf(myCount()))}</p></div></div>
+    <div class="fld"><label for="gNome">Seu nick</label><input id="gNome" maxlength="24" value="${esc(me.nome)}" placeholder="Como a galera te chama"></div>
+    <div class="fld"><label>Seu avatar</label><div class="icsel emos"><button data-act="me-emoji" data-e="" aria-pressed="${!me.emoji}" aria-label="Só a inicial">${initial(myName())}</button>${EMOJIS.map((x) => `<button data-act="me-emoji" data-e="${x}" aria-pressed="${x === me.emoji}">${x}</button>`).join('')}</div></div>
     <div class="fld"><label>Sua cor</label>${colorChoices(me.cor, 'me-cor')}</div>
+    <div class="fld"><label for="gFrase">Frase do perfil</label><input id="gFrase" maxlength="60" value="${esc(me.frase)}" placeholder="Ex.: caçando todos os blindados"></div>
     <div class="fld"><label for="gGalera">Nome da galera</label><input id="gGalera" maxlength="30" value="${esc(me.galera)}" placeholder="Ex.: Os de Vice"></div>
-    <p class="gnote">O apelido e a cor aparecem no placar, nos pinos e nos recados.</p></div>
+    <p class="gnote">Nick, avatar, cor e frase aparecem no ranking, no seu perfil, nos pinos e nos recados.</p></div>
     <div class="gcard"><h3>Levar seu progresso para outro aparelho</h3><p>Mande o link para você mesmo, abra no outro aparelho e escolha <b>Juntar ao progresso deste aparelho</b>.</p>
     <div class="acts"><button class="act" data-act="share-progress">${icon('link')}Mandar o link do meu progresso</button></div></div>
-    <p class="gnote">Tudo fica salvo só neste aparelho. Só vai para os amigos o que você mandar por link ou pela sala ao vivo.</p>`;
+    <p class="gnote">Tudo fica salvo só neste aparelho. Só vai para os amigos o que você mandar por link ou pelo ao vivo.</p>`;
 }
 function applyGalera() {
   const brand = document.querySelector('.brand');
@@ -828,7 +1011,8 @@ applyGalera();
 body.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'gNome') { me.nome = clampStr(t.value, 24); saveMe(); publishMeSoon(); }
-  if (t.id === 'gGalera') { me.galera = clampStr(t.value, 30); saveMe(); applyGalera(); $('galSub').textContent = me.galera ? `Galera ${me.galera}` : 'Jogue junto com os amigos'; }
+  if (t.id === 'gFrase') { me.frase = clampStr(t.value, 60); saveMe(); publishMeSoon(); }
+  if (t.id === 'gGalera') { me.galera = clampStr(t.value, 30); saveMe(); applyGalera(); $('galSub').textContent = me.galera ? `Galera ${me.galera}` : 'Ranking, conquistas e rolês da galera'; }
 });
 
 // ---------------------------------------------------------------- toque no mapa (posição, pino novo)
@@ -878,7 +1062,7 @@ body.addEventListener('click', async (e) => {
     // amigos
     case 'share-progress': {
       const ids = [...A.found];
-      await share({ k: 'p', c: CHK, id: me.id, n: myName(), cor: me.cor, s: packSet(ids), q: ids.length, w: weekCount(), t: Date.now() },
+      await share({ k: 'p', c: CHK, id: me.id, n: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, s: packSet(ids), q: ids.length, w: weekCount(), t: Date.now() },
         `${myName()} já achou ${fmt(ids.length)} itens no mapa de GTA 6. Abre para comparar com o seu:`);
       break;
     }
@@ -886,9 +1070,9 @@ body.addEventListener('click', async (e) => {
     case 'friend-save': {
       const p = pending;
       friends = friends.filter((f) => f.id !== p.id);
-      friends.push({ id: p.id, nome: p.n, cor: p.cor, s: p.s, q: p.q, w: p.w, t: p.t });
-      saveFriends(); pending = null; openFriend = p.id;
-      A.toast(`${p.n} está no placar`);
+      friends.push({ id: p.id, nome: p.n, cor: p.cor, e: p.e, f: p.f, ch: p.ch, s: p.s, q: p.q, w: p.w, t: p.t });
+      saveFriends(); pending = null; viewProfile = p.id;
+      A.toast(`${p.n} está no ranking`);
       render(); break;
     }
     case 'friend-merge': {
@@ -896,8 +1080,21 @@ body.addEventListener('click', async (e) => {
       A.toast(n ? `${fmt(n)} itens juntados ao seu progresso` : 'Nada novo para juntar');
       pending = null; render(); break;
     }
-    case 'friend-open': openFriend = openFriend === b.dataset.id ? null : b.dataset.id; render(); break;
-    case 'friend-del': friends = friends.filter((f) => f.id !== b.dataset.id); saveFriends(); openFriend = null; render(); break;
+    case 'friend-del': friends = friends.filter((f) => f.id !== b.dataset.id); saveFriends(); viewProfile = null; render(); break;
+    case 'profile': viewProfile = b.dataset.id; render(); body.scrollTop = 0; break;
+    case 'profile-back': viewProfile = null; render(); break;
+    case 'rank-by': rankBy = b.dataset.k; render(); break;
+    case 'go-perfil': gtab = 'perfil'; viewProfile = null; render(); body.scrollTop = 0; break;
+    case 'live-setup': liveSetup = true; render(); break;
+    case 'react': {
+      const k = b.dataset.ev, f = liveData('feed'), ev = f && f[k];
+      if (!ev || !okId(k, 30)) break;
+      const mine = ev.r && ev.r[me.id];
+      setPath(['feed', k, 'r', me.id], mine ? null : 1);
+      liveSend('/feed/' + k + '/r/' + me.id, mine ? null : 1);
+      render(); break;
+    }
+    case 'me-emoji': me.emoji = okEmoji(b.dataset.e); saveMe(); publishMeSoon(); render(); break;
     case 'mask-them': case 'mask-me': case 'mask-both': {
       const theirs = setOf(b.dataset.s), m = new Uint8Array(A.N);
       let n = 0;
@@ -1012,6 +1209,7 @@ body.addEventListener('click', async (e) => {
       if (!db) { A.toast('Esse endereço não parece do Firebase. Ele termina em firebaseio.com ou firebasedatabase.app.'); break; }
       const g = clampStr(($('gGal') || {}).value, 30);
       if (g) { me.galera = g; saveMe(); applyGalera(); }
+      liveSetup = false;
       joinSala({ db, code: rid(20), g: me.galera });
       break;
     }
@@ -1146,6 +1344,8 @@ A.addLayer({
 // ---------------------------------------------------------------- início
 function boot() {
   buildOrder();
+  buildGroups();
+  checkBadges(false);
   handleHash();
   if (sala) liveStart();
   A.requestDraw();
