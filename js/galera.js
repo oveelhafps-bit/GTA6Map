@@ -50,6 +50,8 @@ let roleCat = 'tudo';
 let linkBox = '';
 let viewProfile = null;  // perfil aberto no Social
 let rankBy = 'total';
+let podAnim = true, lastPodSig = '';    // o pódio só anima quando aparece ou quando muda quem está nele
+const seenFeed = new Set(); let feedPrimed = false;
 const myBadges = new Set(store.get('leonida:badges', []));
 
 // ---------------------------------------------------------------- utilidades
@@ -143,6 +145,7 @@ function checkBadges(announce) {
   if (!announce) return;
   const B = BADGES.find((b) => b.k === fresh[fresh.length - 1]);
   A.toast(`Medalha nova: ${B.n}!`);
+  A.confetti(innerWidth / 2, 70, { n: 70, power: 7, angle: Math.PI / 2, spread: Math.PI * 1.5 });
   for (const k of fresh) pushFeed({ y: 'b', b: k });
 }
 
@@ -299,6 +302,7 @@ const sheet = $('galera'), body = $('galBody');
 const TABS = [['social', 'Social'], ['perfil', 'Perfil'], ['cacadas', 'Caçadas'], ['pinos', 'Pinos'], ['desafio', 'Desafio'], ['perto', 'Perto de mim']];
 function openGalera(tab) {
   if (tab) gtab = tab;
+  podAnim = true;
   A.closeOthers('galera'); A.hideToast();
   sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false');
   render();
@@ -334,10 +338,11 @@ function render() {
   if (!A.ready) h += '<p class="gnote">Carregando os locais…</p>';
   else h += ({ social: tabSocial, perto: tabPerto, cacadas: tabCacadas, pinos: tabPinos, desafio: tabDesafio, perfil: tabPerfil })[gtab]();
   body.innerHTML = h;
+  podAnim = false;
   const lb = $('gLinkBox'); if (lb) { lb.focus(); lb.select(); }
   if (gtab === 'desafio' && chal) startTick(); else stopTick();
 }
-$('gtabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; gtab = b.dataset.tab; linkBox = ''; viewProfile = null; render(); body.scrollTop = 0; });
+$('gtabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; gtab = b.dataset.tab; linkBox = ''; viewProfile = null; podAnim = true; render(); body.scrollTop = 0; });
 
 // ---------------------------------------------------------------- aba Perto de mim
 function nearList(limit) {
@@ -475,14 +480,16 @@ function rankingBlock(ps) {
     you = `Você está em <b>${myK + 1}º</b> de ${rows.length} · faltam <b>${fmt(gap)}</b> para passar ${esc(up.p.nome)}.`;
   }
   if (rows.length < 2) return `<div class="rkhead"><h3>${icon('trophy')}Ranking da galera</h3></div><div class="rkyou">${you}</div>`;
-  h += `<div class="rkyou">${you}</div>`;
+  const sig = rankBy + ':' + rows.slice(0, 3).map((r) => r.p.id).join(',');
+  if (sig !== lastPodSig) { podAnim = true; lastPodSig = sig; }
+  h += `<div class="rkyou${podAnim ? ' anim' : ''}">${you}</div>`;
   // pódio: 2º, 1º, 3º
   const top = rows.slice(0, 3);
   const slot = (r, k) => !r ? '<div class="pod empty"></div>' : `<button class="pod p${k + 1}${r.p.me ? ' me' : ''}" data-act="profile" data-id="${esc(r.p.id)}">
       <span class="crown">${k === 0 ? '👑' : k === 1 ? '🥈' : '🥉'}</span>${ava(r.p.nome, r.p.cor, r.p.me, r.p.e)}
       <span class="nm">${esc(r.p.nome)}${r.p.me ? ' (você)' : ''}</span><span class="val">${fmt(r.v)}<small>${metricLabel()}</small></span>
       ${r.p.d && rankBy !== 'semana' ? `<span class="today">+${fmt(r.p.d)} hoje</span>` : ''}<span class="blk">${k + 1}</span></button>`;
-  h += `<div class="podium">${slot(top[1], 1)}${slot(top[0], 0)}${slot(top[2], 2)}</div>`;
+  h += `<div class="podium${podAnim ? ' anim' : ''}">${slot(top[1], 1)}${slot(top[0], 0)}${slot(top[2], 2)}</div>`;
   rows.slice(3).forEach(({ p, st, v }, j) => {
     const k = j + 3;
     const sub = [titleOf(st.total), online(p) && !p.me ? '<span class="livedot on"></span>online' : p.me ? '' : p.live ? 'visto ' + ago(p.v || p.t) : 'atualizado ' + ago(p.t)].filter(Boolean).join(' · ');
@@ -535,13 +542,17 @@ function feedRow(e) {
   const R = liveData('reac'), rx = R && R[e.key] && typeof R[e.key] === 'object' ? R[e.key] : {};
   const r = Object.keys(rx).filter((k) => okId(k, 16) && rx[k]);
   const mine = r.includes(me.id);
-  return `<div class="feed">${ava(e.nome, e.cor, e.de === me.id, e.e)}<div class="tx"><b>${esc(clampStr(e.nome, 24) || 'Amigo')}</b> ${txt}<small>${ago(+e.t || 0)}</small></div>
+  const isNew = feedPrimed && !seenFeed.has(e.key);
+  seenFeed.add(e.key);
+  return `<div class="feed${isNew ? ' new' : ''}">${ava(e.nome, e.cor, e.de === me.id, e.e)}<div class="tx"><b>${esc(clampStr(e.nome, 24) || 'Amigo')}</b> ${txt}<small>${ago(+e.t || 0)}</small></div>
     <button class="fire${mine ? ' on' : ''}" data-act="react" data-ev="${esc(e.key)}" aria-label="Mandar fogo">🔥${r.length ? ' ' + r.length : ''}</button></div>`;
 }
 function feedSection(byId, limit) {
   const ev = feedEvents(byId, limit);
-  return `<div class="grp"><h3>${byId ? 'Últimas conquistas' : 'O que a galera anda fazendo'}</h3></div>` +
+  const out = `<div class="grp"><h3>${byId ? 'Últimas conquistas' : 'O que a galera anda fazendo'}</h3></div>` +
     (ev.length ? ev.map(feedRow).join('') : '<p class="gnote">Nada ainda. Quando alguém marcar um item, ganhar medalha ou fizer um desafio, aparece aqui.</p>');
+  feedPrimed = true;
+  return out;
 }
 function liveCard() {
   if (inFrame) return '<div class="gcard"><h3>Sala da galera</h3><p>O ranking que se atualiza sozinho funciona no app do GitHub: <b>oveelhafps-bit.github.io/GTA6Map</b>.</p></div>';
@@ -813,6 +824,7 @@ function finishChallenge() {
   let msg = `Desafio concluído em ${fmtTime(ms)}!`;
   if (rival) msg = ms < rival.ms ? `${fmtTime(ms)}: você bateu o tempo de ${rival.nome}!` : `${fmtTime(ms)}: ${rival.nome} ainda ganha (${fmtTime(rival.ms)}).`;
   A.toast(msg);
+  A.confetti(innerWidth / 2, innerHeight * 0.55, { n: 80, power: 13 });
   A.requestDraw();
   render();
 }
@@ -1324,8 +1336,8 @@ body.addEventListener('click', async (e) => {
     }
     case 'friend-del': friends = friends.filter((f) => f.id !== b.dataset.id); saveFriends(); viewProfile = null; render(); break;
     case 'profile': viewProfile = b.dataset.id; render(); body.scrollTop = 0; break;
-    case 'profile-back': viewProfile = null; render(); break;
-    case 'rank-by': rankBy = b.dataset.k; render(); break;
+    case 'profile-back': viewProfile = null; podAnim = true; render(); break;
+    case 'rank-by': rankBy = b.dataset.k; podAnim = true; render(); break;
     case 'go-perfil': gtab = 'perfil'; viewProfile = null; render(); body.scrollTop = 0; break;
     case 'react': {
       const k = b.dataset.ev, f = liveData('feed'), ev = f && f[k];
@@ -1594,7 +1606,11 @@ pill.id = 'rankPill';
 pill.setAttribute('aria-label', 'Ranking da galera');
 document.body.appendChild(pill);
 pill.onclick = () => { viewProfile = null; rankBy = 'total'; openGalera('social'); body.scrollTop = 0; };
-let pillT = 0;
+let pillT = 0, pillPrev = null;
+function bumpPill(cls) {
+  pill.classList.remove('up', 'down', 'enter'); void pill.offsetWidth; pill.classList.add(cls);
+  clearTimeout(bumpPill.t); bumpPill.t = setTimeout(() => pill.classList.remove(cls), 1700);
+}
 function renderPill() {
   clearTimeout(pillT);
   pillT = setTimeout(() => {
@@ -1603,10 +1619,24 @@ function renderPill() {
     if (rows.length < 2) {
       pill.className = 'solo';
       pill.innerHTML = `<span class="tro">${icon('trophy')}</span><span class="cta"><b>Ranking da galera</b><small>Toque para chamar os amigos</small></span>`;
+      pillPrev = null;
       return;
     }
-    pill.className = '';
+    const wasSolo = pill.classList.contains('solo');
+    pill.classList.remove('solo');
     const myK = rows.findIndex((r) => r.p.me);
+    if (pillPrev && myK !== pillPrev.k) {
+      if (myK < pillPrev.k) {
+        bumpPill('up');
+        if (myK === 0) { A.toast('👑 Você assumiu o 1º lugar do ranking!'); A.confettiAt(pill, { n: 80, power: 12 }); }
+        else A.toast(`Você subiu para ${myK + 1}º no ranking!`);
+      } else {
+        bumpPill('down');
+        const who = rows[myK - 1];
+        if (who && !who.p.me) A.toast(`${who.p.nome} passou você no ranking!`);
+      }
+    } else if (wasSolo || !pillPrev) bumpPill('enter');
+    pillPrev = { k: myK };
     const ent = (r, k) => `<span class="pe${r.p.me ? ' me' : ''}">${k === 0 ? '<span class="cr">👑</span>' : ''}${ava(r.p.nome, r.p.cor, r.p.me, r.p.e)}<b>${fmt(r.v)}</b></span>`;
     let h = `<span class="tro">${icon('trophy')}</span>`;
     if (myK <= 2) h += rows.slice(0, 3).map(ent).join('');

@@ -80,7 +80,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .btn.custom b{display:block}
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;pointer-events:auto;padding:3px 12px 6px;margin:0 -12px;scroll-padding-inline:12px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 28px),transparent)}
 .chips::-webkit-scrollbar{display:none}
-.chip{flex:none;display:flex;align-items:center;gap:7px;height:40px;padding:0 14px 0 9px;border:0;border-radius:999px;background:rgba(23,11,43,.94);color:var(--ink);box-shadow:var(--sh);font-weight:650;font-size:14.5px;cursor:pointer;white-space:nowrap;transition:background .2s,box-shadow .2s}
+.chip{flex:none;display:flex;align-items:center;gap:7px;height:40px;padding:0 14px 0 9px;border:0;border-radius:999px;background:rgba(23,11,43,.94);color:var(--ink);box-shadow:var(--sh);font-weight:650;font-size:14.5px;cursor:pointer;white-space:nowrap;transition:background .2s,box-shadow .2s,transform .25s cubic-bezier(.2,1.4,.4,1)}
+.chip:active{transform:scale(.93)}
 .chip .dot{width:24px;height:24px;border-radius:50%;background:#140823;border:2px solid var(--c);box-shadow:0 0 10px var(--c);display:grid;place-items:center;color:var(--c)}
 .chip .dot svg{width:13px;height:13px;stroke-width:2.6}
 .chip small{font-weight:500;color:var(--mute);font-size:13px}
@@ -148,9 +149,9 @@ body.sheet-open #ctrl,body.sheet-open #info{opacity:0;pointer-events:none}
 <button id="info" aria-label="Progresso e créditos"><i></i><span><b id="infoMain">Carregando o mapa…</b><small id="infoSub">Projeto de fã, não oficial</small></span></button>
 
 <style>
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:8;background:linear-gradient(180deg,#1f0e3a,#120826 70%);color:var(--ink);border-radius:24px 24px 0 0;box-shadow:0 -10px 40px rgba(4,0,14,.7),0 0 0 1px rgba(255,255,255,.08);transform:translateY(calc(100% + 30px));visibility:hidden;transition:transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s linear .3s;display:flex;flex-direction:column;max-height:70%;padding-bottom:env(safe-area-inset-bottom,0px);overflow:hidden;will-change:transform}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:8;background:linear-gradient(180deg,#1f0e3a,#120826 70%);color:var(--ink);border-radius:24px 24px 0 0;box-shadow:0 -10px 40px rgba(4,0,14,.7),0 0 0 1px rgba(255,255,255,.08),0 70px 0 0 #120826;transform:translateY(calc(100% + 30px));visibility:hidden;transition:transform .32s cubic-bezier(.4,0,.8,.4),visibility 0s linear .32s;display:flex;flex-direction:column;max-height:70%;padding-bottom:env(safe-area-inset-bottom,0px);overflow:hidden;will-change:transform}
 .sheet::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--sun);box-shadow:0 0 14px rgba(255,42,109,.8)}
-.sheet.open{transform:none;visibility:visible;transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.sheet.open{transform:none;visibility:visible;transition:transform .55s cubic-bezier(.18,1.18,.32,1)}
 .sheet .grab{flex:none;height:24px;display:grid;place-items:center;cursor:grab;touch-action:none}
 .sheet .grab i{width:44px;height:5px;border-radius:9px;background:rgba(255,255,255,.25)}
 .sheet .body{overflow:auto;overscroll-behavior:contain;padding:0 18px 18px}
@@ -415,8 +416,8 @@ body.sheet-open #rankPill{opacity:0;pointer-events:none}
 #pin .banner.shotbox{aspect-ratio:16/9;background:#140823}
 #pin .banner.shotbox>svg{position:absolute;inset:0;width:100%;height:100%}
 .shotbox .shotlink{position:absolute;inset:0;display:block}
-.shotbox img.shot{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s}
-.shotbox.ok img.shot{opacity:1}
+.shotbox img.shot{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}
+.shotbox.ok img.shot{opacity:1;animation:kb 1.2s cubic-bezier(.16,1,.3,1) both}
 .shotcred{position:absolute;right:8px;bottom:6px;padding:2px 8px;border-radius:999px;background:rgba(10,4,20,.72);color:#e9defa;font-size:11px;opacity:0;transition:opacity .35s;pointer-events:none}
 .shotbox.ok .shotcred{opacity:1}
 .rcard .pic.shotbox img.shot{border-radius:12px}
@@ -451,6 +452,46 @@ body.sheet-open #rankPill{opacity:0;pointer-events:none}
 .hitem .tx span{display:block;font-size:12.5px;color:var(--mute)}
 .hitem>svg{flex:none;width:18px;height:18px;color:var(--mute)}
 .hitem.done .tx b{color:var(--mint)}
+/* ---------- movimento ---------- */
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes kb{from{opacity:0;transform:scale(1.14)}to{opacity:1;transform:scale(1)}}
+@keyframes pop{0%{opacity:0;transform:scale(.4)}70%{opacity:1;transform:scale(1.12)}100%{transform:scale(1)}}
+@keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes drop{0%{opacity:0;transform:translateY(-46px) scale(.6)}65%{opacity:1;transform:translateY(5px) scale(1.06)}100%{transform:none}}
+@keyframes wobble{0%,100%{transform:rotate(0)}20%{transform:rotate(-14deg)}40%{transform:rotate(11deg)}60%{transform:rotate(-6deg)}80%{transform:rotate(3deg)}}
+@keyframes glowup{0%{box-shadow:var(--sh),0 0 0 1px rgba(45,255,180,.9),0 0 0 rgba(45,255,180,0)}40%{box-shadow:var(--sh),0 0 0 2px #2dffb4,0 0 34px rgba(45,255,180,.8)}100%{box-shadow:var(--sh),0 0 0 1px rgba(255,210,63,.6),0 0 20px rgba(255,140,66,.35)}}
+@keyframes shake{0%,100%{transform:translateX(0)}15%{transform:translateX(-7px) rotate(-1.5deg)}30%{transform:translateX(6px) rotate(1.2deg)}45%{transform:translateX(-5px)}60%{transform:translateX(4px)}80%{transform:translateX(-2px)}}
+@keyframes alarm{0%,100%{box-shadow:var(--sh),0 0 0 1px rgba(255,210,63,.6),0 0 20px rgba(255,140,66,.35)}30%,70%{box-shadow:var(--sh),0 0 0 2px #ff2a6d,0 0 34px rgba(255,42,109,.85)}}
+@keyframes slidein{from{opacity:0;transform:translateX(-26px)}to{opacity:1;transform:none}}
+@keyframes chipon{0%{box-shadow:var(--sh),0 0 0 0 rgba(255,42,109,.7)}100%{box-shadow:var(--sh),0 0 0 14px rgba(255,42,109,0)}}
+@keyframes trophy{0%,100%{transform:rotate(0) scale(1)}25%{transform:rotate(-12deg) scale(1.15)}50%{transform:rotate(10deg) scale(1.15)}75%{transform:rotate(-4deg) scale(1.05)}}
+@keyframes shine{from{transform:translateX(-120%) skewX(-20deg)}to{transform:translateX(320%) skewX(-20deg)}}
+#pin.stag>*{animation:rise .5s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0) * 45ms)}
+#pin.stag .vrow{animation:rise .45s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--j,0) * 70ms + 220ms)}
+#pin.stag .vrow.tr b{animation:pop .55s cubic-bezier(.2,1.3,.4,1) both .5s}
+#pin.stag .hitem{animation:rise .4s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--j,0) * 45ms + 260ms)}
+#pin.stag .tags .tag{animation:pop .45s cubic-bezier(.2,1.3,.4,1) both;animation-delay:calc(var(--j,0) * 60ms + 160ms)}
+.rcard{animation:rise .5s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0) * 55ms)}
+.rcard.top .pic::after{content:"";position:absolute;top:0;bottom:0;left:0;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:shine 2.6s ease-in-out infinite;animation-delay:calc(var(--i,0) * 300ms + .6s);pointer-events:none}
+#chips .chip[aria-pressed=true]{animation:chipon .6s ease-out}
+.podium.anim .pod .blk{transform-origin:50% 100%;animation:grow .7s cubic-bezier(.18,1.25,.32,1) both}
+.podium.anim .pod.p2 .blk{animation-delay:.05s}.podium.anim .pod.p1 .blk{animation-delay:.18s}.podium.anim .pod.p3 .blk{animation-delay:.3s}
+.podium.anim .pod .ava,.podium.anim .pod .nm,.podium.anim .pod .val,.podium.anim .pod .today{animation:drop .7s cubic-bezier(.2,1.2,.35,1) both}
+.podium.anim .pod.p2 .ava,.podium.anim .pod.p2 .nm,.podium.anim .pod.p2 .val,.podium.anim .pod.p2 .today{animation-delay:.3s}
+.podium.anim .pod.p1 .ava,.podium.anim .pod.p1 .nm,.podium.anim .pod.p1 .val,.podium.anim .pod.p1 .today{animation-delay:.45s}
+.podium.anim .pod.p3 .ava,.podium.anim .pod.p3 .nm,.podium.anim .pod.p3 .val,.podium.anim .pod.p3 .today{animation-delay:.58s}
+.pod .crown{display:inline-block}
+.podium.anim .pod .crown{animation:pop .5s cubic-bezier(.2,1.3,.4,1) both .75s}
+.pod.p1 .crown{animation:wobble 2.8s ease-in-out infinite 1.4s}
+.podium.anim .pod.p1 .crown{animation:pop .5s cubic-bezier(.2,1.3,.4,1) .75s both,wobble 2.8s ease-in-out 1.5s infinite}
+.rkyou.anim{animation:rise .5s cubic-bezier(.16,1,.3,1) both .1s}
+.feed.new{animation:slidein .55s cubic-bezier(.16,1,.3,1) both}
+#rankPill.up{animation:glowup 1.4s ease-out,pop .6s cubic-bezier(.2,1.3,.4,1)}
+#rankPill.down{animation:shake .6s ease-in-out,alarm 1.6s ease-in-out}
+#rankPill.up .tro svg,#rankPill.down .tro svg{animation:trophy .9s ease-in-out}
+#rankPill.enter{animation:rise .6s cubic-bezier(.16,1,.3,1) both}
+#rankPill .tro svg{transform-origin:50% 80%}
+#fxCanvas{position:fixed;inset:0;z-index:25;pointer-events:none}
 #modeBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);z-index:9;transform:translate(-50%,20px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:16px;padding:8px 8px 8px 16px;box-shadow:var(--sh),0 0 0 1px var(--cyan),0 0 22px rgba(34,230,255,.45);transition:opacity .2s,transform .2s;max-width:94vw}
 #modeBar.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #modeBar span{font-weight:650;font-size:14.5px}
@@ -465,7 +506,7 @@ body.sheet-open #rankPill{opacity:0;pointer-events:none}
 <div id="modeBar" role="status"><span id="modeTxt"></span><button id="modeCancel">Cancelar</button></div>
 
 <style>
-#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 124px);z-index:20;transform:translate(-50%,-10px);opacity:0;pointer-events:none;background:var(--panel);color:var(--ink);font-size:14px;font-weight:600;padding:10px 16px;border-radius:12px;box-shadow:var(--sh),0 0 0 1px var(--pink),0 0 18px rgba(255,42,109,.5);transition:opacity .18s,transform .18s;max-width:min(92vw,440px);width:max-content;text-align:center;line-height:1.35}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 124px);z-index:20;transform:translate(-50%,-10px);opacity:0;pointer-events:none;background:var(--panel);color:var(--ink);font-size:14px;font-weight:600;padding:10px 16px;border-radius:12px;box-shadow:var(--sh),0 0 0 1px var(--pink),0 0 18px rgba(255,42,109,.5);transition:opacity .2s,transform .5s cubic-bezier(.18,1.3,.32,1);max-width:min(92vw,440px);width:max-content;text-align:center;line-height:1.35}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #load{position:fixed;inset:0;z-index:30;overflow:hidden;background:#120828;color:#fff;transition:opacity .5s}
 #load.gone{opacity:0;pointer-events:none}

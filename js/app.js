@@ -143,12 +143,79 @@ function stepAnim(now) {
   return true;
 }
 const PULSE_MS = 2400;
+// ---------------------------------------------------------------- movimento
+const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const easeOutBack = (t) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2; };
+const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+const POP_MS = 420;
+let popT0 = -1e9, booted = false;
 function frame(now) {
   raf = 0;
   if (anim && stepAnim(now)) anim = null;
   draw(now);
-  if (anim || (sel >= 0 && now - selT0 < PULSE_MS)) requestDraw();
+  if (anim || (sel >= 0 && now - selT0 < PULSE_MS) || now - popT0 < POP_MS) requestDraw();
   saveViewSoon();
+}
+// confete neon desenhado num canvas por cima de tudo (some sozinho)
+const FX_COLORS = ['#ff2a6d', '#22e6ff', '#ffd23f', '#2dffb4', '#c13bff', '#ff8c42', '#ffffff'];
+let fxCv = null, fxCtx = null, fxParts = [], fxRaf = 0, fxLast = 0;
+function confetti(x, y, opt = {}) {
+  if (REDUCED) return;
+  const n = opt.n || 40, power = opt.power || 9, spread = opt.spread || Math.PI * 0.9, up = opt.angle ?? -Math.PI / 2;
+  if (!fxCv) {
+    fxCv = document.createElement('canvas'); fxCv.id = 'fxCanvas';
+    document.body.appendChild(fxCv); fxCtx = fxCv.getContext('2d');
+  }
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (fxCv.width !== Math.round(innerWidth * dpr) || fxCv.height !== Math.round(innerHeight * dpr)) {
+    fxCv.width = Math.round(innerWidth * dpr); fxCv.height = Math.round(innerHeight * dpr);
+    fxCv.style.width = innerWidth + 'px'; fxCv.style.height = innerHeight + 'px';
+  }
+  for (let k = 0; k < n; k++) {
+    const a = up + (Math.random() - 0.5) * spread, v = power * (0.45 + Math.random() * 0.75);
+    fxParts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.5,
+      w: 5 + Math.random() * 6, h: 3 + Math.random() * 4, c: (opt.colors || FX_COLORS)[k % (opt.colors || FX_COLORS).length],
+      star: Math.random() < 0.25, life: 0, max: 1100 + Math.random() * 700 });
+  }
+  if (!fxRaf) { fxLast = performance.now(); fxRaf = requestAnimationFrame(fxStep); }
+}
+function fxStep(now) {
+  const dt = Math.min(40, now - fxLast); fxLast = now;
+  const dpr = fxCv.width / innerWidth;
+  fxCtx.setTransform(1, 0, 0, 1, 0, 0);
+  fxCtx.clearRect(0, 0, fxCv.width, fxCv.height);
+  fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const k = dt / 16.7;
+  fxParts = fxParts.filter((p) => (p.life += dt) < p.max);
+  for (const p of fxParts) {
+    p.vy += 0.32 * k; p.vx *= 0.985 ** k; p.vy *= 0.985 ** k;
+    p.x += p.vx * k; p.y += p.vy * k; p.r += p.vr * k;
+    const fade = Math.min(1, (p.max - p.life) / 350);
+    fxCtx.save(); fxCtx.globalAlpha = fade; fxCtx.translate(p.x, p.y); fxCtx.rotate(p.r);
+    fxCtx.fillStyle = p.c; fxCtx.shadowColor = p.c; fxCtx.shadowBlur = 8;
+    if (p.star) { fxCtx.beginPath(); for (let j = 0; j < 10; j++) { const rr = j % 2 ? 2.4 : 6, aa = (j * Math.PI) / 5; fxCtx.lineTo(Math.cos(aa) * rr, Math.sin(aa) * rr); } fxCtx.closePath(); fxCtx.fill(); }
+    else fxCtx.fillRect(-p.w / 2, -p.h / 2 * Math.abs(Math.cos(p.r * 2)), p.w, p.h * Math.abs(Math.cos(p.r * 2)) + 0.6);
+    fxCtx.restore();
+  }
+  if (fxParts.length) fxRaf = requestAnimationFrame(fxStep);
+  else { fxRaf = 0; fxCtx.setTransform(1, 0, 0, 1, 0, 0); fxCtx.clearRect(0, 0, fxCv.width, fxCv.height); }
+}
+const confettiAt = (el, opt) => { if (!el) return; const b = el.getBoundingClientRect(); confetti(b.left + b.width / 2, b.top + b.height / 2, opt); };
+// números que contam até o valor
+function countUp(root) {
+  if (REDUCED) return;
+  const els = [...root.querySelectorAll('[data-to]')];
+  if (!els.length) return;
+  const dur = 800;
+  let t0 = 0;
+  const step = (now) => {
+    if (!t0) t0 = now;
+    const t = Math.min(1, (now - t0) / dur), e = easeOutCubic(t);
+    for (const el of els) { const to = +el.dataset.to; el.textContent = (el.dataset.pre || '') + fmt(Math.round(to * e)); }
+    if (t < 1) requestAnimationFrame(step);
+  };
+  for (const el of els) el.textContent = (el.dataset.pre || '') + '0';
+  setTimeout(() => requestAnimationFrame(step), 260);
 }
 
 // ---------------------------------------------------------------- tiles
@@ -294,6 +361,7 @@ function computeVis() {
     VIS[i] = v;
   }
   clusterCache.clear();
+  if (!REDUCED && N && booted) popT0 = performance.now();
   updateInfo();
   requestDraw();
 }
@@ -410,9 +478,10 @@ function drawAreas() {
 }
 
 // ---------------------------------------------------------------- pinos
+let popK = 1;
 function putPin(i, x, y, big) {
   const spr = SPR.pin[PC[i]];
-  const S = (PIN_R + PAD) * 2 * (big ? 1.3 : 1);
+  const S = (PIN_R + PAD) * 2 * (big ? 1.3 : popK);
   const fx = Math.round(x * DPR) / DPR, fy = Math.round(y * DPR) / DPR;
   const isF = PF[i] & 128;
   if (isF && !big) ctx.globalAlpha = 0.45;
@@ -452,6 +521,8 @@ function drawPins(now, layer) {
   hits = [];
   if (!N || !SPR.ready) return;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const pt = (now - popT0) / POP_MS;
+  popK = pt >= 0 && pt < 1 ? Math.max(0.05, easeOutBack(pt)) : 1;
   if (layer.mode === 1) {
     for (const i of layer.items) putPin(i, sx(PX[i]), sy(PY[i]), false);
   } else {
@@ -462,6 +533,7 @@ function drawPins(now, layer) {
       const r = CR[k];
       const x = Math.round(sx(c.x) * DPR) / DPR, y = Math.round(sy(c.y) * DPR) / DPR;
       const S = (r + 10) * 2;
+      if (popK !== 1) ctx.setTransform(DPR * popK, 0, 0, DPR * popK, DPR * x * (1 - popK), DPR * y * (1 - popK));
       if (c.f === c.n) ctx.globalAlpha = 0.5;
       ctx.drawImage(SPR.clu[k], x - S / 2, y - S / 2, S, S);
       let a0 = -Math.PI / 2;
@@ -477,6 +549,7 @@ function drawPins(now, layer) {
       ctx.font = `${k === 0 ? 12.5 : 13}px` + DISP;
       ctx.fillStyle = '#fff';
       ctx.fillText(c.n >= 1000 ? (c.n / 1000).toFixed(1).replace('.', ',') + 'k' : String(c.n), x, y + 0.5);
+      if (popK !== 1) ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
       hits.push([x, y, r + 4, 1, c]);
     }
   }
@@ -684,12 +757,15 @@ const TRK_TIP = {
 };
 function vehicleCard(v) {
   const [sell, reg, tr, ps, ts] = v;
-  const src = (k) => (k >= 0 && VS[k] ? `<a href="${esc(VS[k][1])}" target="_blank" rel="noopener">${esc(VS[k][0])}</a>` : '');
-  const srcs = [...new Set([src(ps), src(ts)].filter(Boolean))].join(' e ');
+  const link = (k, txt) => `<a href="${esc(VS[k][1])}" target="_blank" rel="noopener">${esc(txt || VS[k][0])}</a>`;
+  const okS = (k) => k >= 0 && VS[k];
+  let srcs = '';
+  if (okS(ps) && okS(ts) && ps !== ts && VS[ps][0] === VS[ts][0]) srcs = `${esc(VS[ps][0])} (${link(ps, 'preços')} e ${link(ts, 'rastreador')})`;
+  else srcs = [...new Set([ps, ts].filter(okS))].map((k) => link(k)).join(' e ');
   return `<div class="vcard">
-    <div class="vrow"><span>${icon('banknote')}Venda</span><b>${sell ? brl(sell) : '—'}</b></div>
-    <div class="vrow"><span>${icon('receipt')}Registro</span><b>${reg ? brl(reg) : '—'}</b></div>
-    <div class="vrow tr ${tr || 'x'}"><span>${icon('radar')}Rastreador</span><b>${tr ? TRK[tr] : 'Não catalogado'}</b></div>
+    <div class="vrow" style="--j:0"><span>${icon('banknote')}Venda</span><b${sell ? ` data-to="${sell}" data-pre="US$ "` : ''}>${sell ? brl(sell) : '—'}</b></div>
+    <div class="vrow" style="--j:1"><span>${icon('receipt')}Registro</span><b${reg ? ` data-to="${reg}" data-pre="US$ "` : ''}>${reg ? brl(reg) : '—'}</b></div>
+    <div class="vrow tr ${tr || 'x'}" style="--j:2"><span>${icon('radar')}Rastreador</span><b>${tr ? TRK[tr] : 'Não catalogado'}</b></div>
     <p class="vtip">${tr ? TRK_TIP[tr] : 'Escaneie com o WAiNK para ver o rastreador: é ele que decide quem compra o carro.'}</p>
     <p class="vsrc">${srcs ? 'Números do scan do WAiNK, segundo ' + srcs + '. ' : ''}Carro batido vende por menos.</p></div>`;
 }
@@ -702,7 +778,7 @@ function houseList(ids) {
     if (j == null) return '';
     const c = CATS[PC[j]], done = PF[j] & 128, sh = shotUrl(j);
     const pic = sh ? `<span class="hthumb shotbox"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><img class="shot" src="${esc(sh)}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"></span>` : `<span class="badge" style="--c:${c.c}">${icon(done ? 'circle-check' : c.i)}</span>`;
-    return `<button class="hitem${done ? ' done' : ''}" data-hi="${j}">${pic}<span class="tx"><b>${esc(nameOf(j))}</b><span>${esc(c.n)}${done ? ' · ' + doneWord(c)[0] : ''}</span></span>${icon('chevron-right')}</button>`;
+    return `<button class="hitem${done ? ' done' : ''}" data-hi="${j}" style="--j:${ids.indexOf(id)}">${pic}<span class="tx"><b>${esc(nameOf(j))}</b><span>${esc(c.n)}${done ? ' · ' + doneWord(c)[0] : ''}</span></span>${icon('chevron-right')}</button>`;
   }).join('');
   return `<div class="hlist"><h3>O que tem dentro</h3>${rows}</div>`;
 }
@@ -765,6 +841,12 @@ function select(i, opt = {}) {
     ${links}`;
   $('pinClose').onclick = closePin;
   wireShots(pinBody);
+  if (!opt.keepScroll && !REDUCED) {
+    [...pinBody.children].forEach((el, k) => el.style.setProperty('--i', Math.min(k, 9)));
+    pinBody.querySelectorAll('.tags .tag').forEach((el, k) => el.style.setProperty('--j', k));
+    pinBody.classList.remove('stag'); void pinBody.offsetWidth; pinBody.classList.add('stag');
+    countUp(pinBody);
+  } else if (opt.keepScroll) pinBody.classList.remove('stag');
   for (const hb of pinBody.querySelectorAll('.hitem')) hb.onclick = () => { const j = +hb.dataset.hi; reveal(j); select(j, { fly: 'zoom' }); };
   if (trackable) $('pinFound').onclick = () => toggleFound(i);
   $('pinNext').onclick = () => nextNearby(i);
@@ -817,7 +899,7 @@ function toggleFound(i) {
   const id = REC[i][9];
   const on = !(PF[i] & 128);
   if (!on) { PF[i] &= ~128; found.delete(id); delete foundAt[id]; toast('Desmarcado'); }
-  else { PF[i] |= 128; found.add(id); foundAt[id] = Date.now(); toast('Marcado como ' + doneWord(CATS[PC[i]])[0]); }
+  else { PF[i] |= 128; found.add(id); foundAt[id] = Date.now(); toast('Marcado como ' + doneWord(CATS[PC[i]])[0]); confettiAt($('pinFound'), { n: 34, power: 8 }); }
   store.set('gta6map:found', [...found]);
   store.set('leonida:foundAt', foundAt);
   document.dispatchEvent(new CustomEvent('leonida:found', { detail: { ids: [id], on } }));
@@ -1085,7 +1167,7 @@ function renderRank() {
     const isF = PF[i] & 128;
     const where = [areaOf(i), isF ? doneWord(cat)[0] : ''].filter(Boolean).join(' · ');
     const shot = shotUrl(i);
-    return `<button class="rcard${n < 3 ? ' top' : ''}" data-i="${i}">
+    return `<button class="rcard${n < 3 ? ' top' : ''}" data-i="${i}" style="--i:${n}">
       <span class="pic${shot ? ' shotbox' : ''}">${window.artScene(art, window.ICONS[cat.i], { w: 200, h: 150, v: variant(id), label: 'Ilustração de ' + nameOf(i) })}${shot ? `<img class="shot" src="${esc(shot)}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer">` : ''}<span class="n">${n + 1}</span></span>
       <span class="tx"><b>${esc(nameOf(i))}</b><span>${esc(why)}</span><em class="${isF ? 'ok' : ''}">${esc(where)} · Ver no mapa ›</em></span>
     </button>`;
@@ -1325,7 +1407,7 @@ async function start(hot) {
     if (want.includes('=')) want = '';
     if (want && IDX.has(want)) { const i = IDX.get(want); reveal(i); select(i, { fly: 'zoom' }); }
     if (hot && hot.q) { q.value = hot.q; $('sbox').classList.toggle('has', true); }
-    API.ready = true;
+    API.ready = true; booted = true;
     document.dispatchEvent(new CustomEvent('leonida:ready'));
     if (!store.get('gta6map:seen2', false)) {
       setTimeout(() => { if (!document.body.classList.contains('sheet-open')) toast('Veja o ranking em “Mais procurados” e toque nos pinos'); }, 700);
@@ -1369,7 +1451,7 @@ const API = window.LEONIDA = {
   get PX() { return PX; }, get PY() { return PY; }, get PC() { return PC; }, get PF() { return PF; }, get PT() { return PT; },
   get VIS() { return VIS; }, get IDX() { return IDX; }, get view() { return view; }, get W() { return W; }, get H() { return H; },
   get sel() { return sel; }, get mask() { return mask; }, get TAGS() { return TAGS; },
-  found, foundAt, prefs, store, esc, norm, fmt, icon, tint, nameOf, areaOf, doneWord, variant,
+  found, foundAt, prefs, store, esc, norm, fmt, icon, tint, nameOf, areaOf, doneWord, variant, confetti, confettiAt, REDUCED,
   sx, sy, wx, wy, toast, hideToast, flyTo, requestDraw, topInset, isWide,
   select(i, opt) { reveal(i); select(i, Object.assign({ fly: 'zoom' }, opt)); },
   refreshPin() { if (sel >= 0) select(sel, { keepScroll: true, keepPulse: true }); },
