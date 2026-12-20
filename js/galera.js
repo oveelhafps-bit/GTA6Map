@@ -795,6 +795,10 @@ function newHunt(nome, ids, extra) {
 }
 function computeRoute(hu) {
   const PX = A.PX, PY = A.PY, IDX = A.IDX;
+  if (hu.id === 'ir') {
+    const i = IDX.get(hu.ids[0]);
+    return { start: here, stops: i == null ? [] : [i], m: here && i != null ? dist(here.x, here.y, PX[i], PY[i]) : 0 };
+  }
   const pts = [];
   for (const id of hu.ids) { const i = IDX.get(id); if (i != null && !A.found.has(id)) pts.push(i); }
   if (!pts.length) return { start: here, stops: [], m: 0 };
@@ -832,7 +836,7 @@ function showHunt(hu, fit) {
   activeHunt = hu.id;
   route = computeRoute(hu);
   if (fit && !A.REDUCED) routeT0 = performance.now() + 350;   // espera o mapa começar a voar até lá
-  A.setMask(mask, 'Caçada ' + hu.nome);
+  A.setMask(mask, hu.label || 'Caçada ' + hu.nome, hu.info || '');
   if (fit) {
     const xs = [], ys = [];
     for (const id of hu.ids) { const i = A.IDX.get(id); if (i != null) { xs.push(A.PX[i]); ys.push(A.PY[i]); } }
@@ -856,7 +860,7 @@ function nextStop(after) {
   A.select(i);
 }
 document.addEventListener('leonida:mask', (e) => {
-  if (!e.detail || !/^Caçada /.test(e.detail.label || '')) { activeHunt = null; route = null; A.requestDraw(); }
+  if (!e.detail || !/^(Caçada |Ir até lá)/.test(e.detail.label || '')) { activeHunt = null; route = null; A.requestDraw(); }
   if (!e.detail || e.detail.label !== 'Rota do lucro') { lucro = null; A.requestDraw(); }
 });
 function toggleInHunt(i) {
@@ -1024,7 +1028,8 @@ document.addEventListener('leonida:found', (e) => {
   if (d.on && ids.length <= 3) for (const id of ids) if (id !== target) pushFeed({ y: 'f', i: id });
   if (target) finishChallenge();
   onRaceProgress();
-  if (activeHunt) { const hu = huntById(activeHunt); if (hu) { route = computeRoute(hu); A.requestDraw(); } }
+  if (activeHunt === 'ir' && d.on && ids.includes(goId)) { goId = null; A.clearMask(); }       // chegou e pegou: a rota sai
+  else if (activeHunt) { const hu = huntById(activeHunt); if (hu) { route = computeRoute(hu); A.requestDraw(); } }
   if (d.on) checkBadges(true);
   publishMeSoon();
   if (sheet.classList.contains('open') && gtab !== 'pinos' && gtab !== 'perfil' && !typing()) render();
@@ -1423,7 +1428,11 @@ A.onPinSheet = (i, pinBody) => {
       wb.onclick = () => toggleWish(i);
       acts.appendChild(wb);
     }
-    if (activeHunt && route && route.stops.includes(i)) {
+    const going = activeHunt === 'ir' && goId === id, gb = document.createElement('button');
+    gb.className = 'act' + (going ? ' wished' : ''); gb.innerHTML = icon('navigation') + (going ? 'Parar rota' : 'Ir até lá');
+    gb.onclick = () => goTo(i);
+    acts.insertBefore(gb, acts.firstChild ? acts.firstChild.nextSibling : null);
+    if (activeHunt && activeHunt !== 'ir' && route && route.stops.includes(i)) {
       const n = document.createElement('button');
       n.className = 'act'; n.innerHTML = icon('navigation') + 'Próxima da rota';
       n.onclick = () => nextStop(i);
@@ -1507,12 +1516,13 @@ $('modeCancel').onclick = cancelTap;
 function setHere(x, y) {
   here = { x: Math.round(x), y: Math.round(y) };
   store.set('leonida:here', here);
-  if (activeHunt) { const hu = huntById(activeHunt); if (hu) route = computeRoute(hu); }
+  if (activeHunt === 'ir') { const hu = goHunt(); if (hu) showHunt(hu, false); }
+  else if (activeHunt) { const hu = huntById(activeHunt); if (hu) route = computeRoute(hu); }
   A.requestDraw();
 }
 $('zhere').onclick = () => {
-  if (here) { openGalera('perto'); return; }
-  setTapMode('Toque no mapa onde você está no jogo', (x, y) => { setHere(x, y); openGalera('perto'); });
+  if (here && activeHunt !== 'ir') { openGalera('perto'); return; }      // indo até um item: o botão já atualiza onde você está
+  setTapMode('Toque no mapa onde você está no jogo', (x, y) => { setHere(x, y); if (activeHunt === 'ir' && goHunt()) A.toast(`🧭 ${goHunt().info}`); else openGalera('perto'); });
 };
 A.onLongPress = (x, y) => {
   draft = { id: rid(8), nome: '', x, y, cor: me.cor, ic: 'star', nota: '', kind: 'me', isNew: true };
@@ -1534,7 +1544,7 @@ body.addEventListener('click', async (e) => {
       break;
     case 'pin': { const i = +b.dataset.i; closeGalera(); A.select(i); break; }
     // perto
-    case 'here-set': setTapMode('Toque no mapa onde você está no jogo', (x, y) => { setHere(x, y); openGalera('perto'); }); break;
+    case 'here-set': setTapMode('Toque no mapa onde você está no jogo', (x, y) => { setHere(x, y); if (activeHunt === 'ir' && goHunt()) A.toast(`🧭 ${goHunt().info}`); else openGalera('perto'); }); break;
     case 'here-show': closeGalera(); A.flyTo(here.x, here.y, Math.max(A.view.s, 0.5)); break;
     case 'here-clear': here = null; store.set('leonida:here', null); if (activeHunt) { const hu = huntById(activeHunt); if (hu) route = computeRoute(hu); } A.requestDraw(); render(); break;
     // amigos
@@ -3657,7 +3667,29 @@ let wish = (store.get('leonida:wish', []) || []).filter((x) => typeof x === 'str
 const saveWish = () => store.set('leonida:wish', wish);
 let tempoHunt = null;
 // "caçadas" que não ficam na lista: favoritos, o circuito por tempo e a caçada do dia usam a mesma rota e o mesmo desenho
+// ---------------------------------------------------------------- ir até lá: de onde você está até o item escolhido
+let goId = null;
+function goHunt() {
+  const i = goId ? A.IDX.get(goId) : null;
+  if (i == null) return null;
+  const m = here ? dist(here.x, here.y, A.PX[i], A.PY[i]) : 0;
+  return { id: 'ir', nome: A.nameOf(i), ids: [goId], label: 'Ir até lá', info: `${A.nameOf(i)}: ${fmtDist(m)} em linha reta, uns ${fmtMin(estMin(m, 0))}` };
+}
+function goShow(i) {
+  goId = A.REC[i][9];
+  const hu = goHunt();
+  A.closePin(); closeGalera();
+  showHunt(hu, true);
+  A.toast(`🧭 ${hu.info}`);
+}
+function goTo(i) {
+  if (activeHunt === 'ir' && goId === A.REC[i][9]) { goId = null; A.clearMask(); A.refreshPin(); return; }   // tocar de novo para a rota
+  if (here) { goShow(i); return; }
+  // sem saber onde você está não tem como traçar: marca primeiro e a rota aparece em seguida
+  setTapMode('Toque no mapa onde você está no jogo', (x, y) => { setHere(x, y); goShow(i); }, () => A.select(i));
+}
 function pseudoHunt(id) {
+  if (id === 'ir') return goHunt();
   if (id === 'wish') return { id: 'wish', nome: 'Quero pegar', ids: wish };
   if (id === 'tempo') return tempoHunt;
   if (id === 'daily') return { id: 'daily', nome: 'do dia', ids: dailyState().items.map((i) => A.REC[i][9]) };

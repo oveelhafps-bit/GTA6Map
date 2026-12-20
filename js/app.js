@@ -36,6 +36,7 @@ const tiles = new Map();
 let frameNo = 0, raf = 0, anim = null;
 
 let CATS = [], CI = {}, STR = [], REC = [], N = 0, RANK = [], VS = [];
+let EN = new Map();   // textos que foram traduzidos: índice -> como aparece no jogo (em inglês)
 let PX, PY, PC, PF, PT, VIS;
 const IDX = new Map();
 const RANKOF = new Map();
@@ -627,8 +628,8 @@ function regionOf(i) {
   if (!a) return 'Sem região';
   let r = a.split(', ').pop();
   if (/^(Oceano Atlântico|Golfo de Leonida|Estreito de Leonida)$/.test(r)) return 'No mar';
-  if (r === 'Mariana County' || r === 'Gloriana Key') return 'Condado de Mariana';
-  if (r === 'Millport Basin') return 'Condado de Lummox';
+  if (r === 'Gloriana Key') return 'Condado de Mariana';
+  if (r === 'Bacia de Millport') return 'Condado de Lummox';
   return r;
 }
 function toggleHeat(on) {
@@ -1005,7 +1006,7 @@ function select(i, opt = {}) {
     <div class="banner${shot ? ' shotbox' : ''}">${banner}${shot ? `<a class="shotlink" href="${esc(shot)}" target="_blank" rel="noopener" aria-label="Abrir a foto"><img class="shot" src="${esc(shot)}" alt="Foto de ${esc(name)} no jogo" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"></a><span class="shotcred">${shotCred}</span>` : ''}</div>
     <div class="hd">
       <span class="badge" style="--c:${cat.c}">${icon(cat.i)}</span>
-      <div><h2>${esc(name)}</h2><div class="sub">${esc([typ, area].filter(Boolean).join(' · '))}</div></div>
+      <div><h2>${esc(name)}</h2><div class="sub">${esc([typ, area].filter(Boolean).join(' · '))}</div>${EN.has(r[3]) ? `<div class="sub ingame">No jogo: ${esc(EN.get(r[3]))}</div>` : ''}</div>
       <button class="x" id="pinClose" aria-label="Fechar">${icon('x')}</button>
     </div>
     <div class="tags">${tags.join('')}</div>
@@ -1397,7 +1398,7 @@ function buildSearch() {
   searchIdx = new Array(N);
   for (let i = 0; i < N; i++) {
     const r = REC[i];
-    searchIdx[i] = [norm(STR[r[3]]), norm([r[4] >= 0 ? STR[r[4]] : '', areaOf(i), CATS[PC[i]].n, r[10] || '', tagWords(PT[i])].join(' ')), norm(r[6] + ' ' + (r[7] ? r[7].map((f) => f.join(' ')).join(' ') : ''))];
+    searchIdx[i] = [norm(STR[r[3]]), norm([r[4] >= 0 ? STR[r[4]] : '', areaOf(i), CATS[PC[i]].n, r[10] || '', tagWords(PT[i]), EN.get(r[3]) || '', EN.get(r[5]) || ''].join(' ')), norm(r[6] + ' ' + (r[7] ? r[7].map((f) => f.join(' ')).join(' ') : ''))];
   }
 }
 function runSearch() {
@@ -1557,6 +1558,7 @@ async function fetchJSON(url, onBytes) {
 }
 function loadData(D) {
   CATS = D.cats; STR = D.s; REC = D.p; N = REC.length; RANK = D.rank || []; VS = D.vs || [];
+  EN = new Map(D.en || []);
   CI = {}; CATS.forEach((c, k) => { CI[c.k] = k; });
   PX = new Float32Array(N); PY = new Float32Array(N); PC = new Uint8Array(N); PF = new Uint8Array(N); PT = new Uint8Array(N); VIS = new Uint8Array(N);
   for (let i = 0; i < N; i++) {

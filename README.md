@@ -43,8 +43,12 @@ Com a galera na sala:
 - **Dicas da galera** (em cada pino): recados com 👍 *Ajudou*, a melhor dica em cima e **Pedir dica pra galera**.
 - **Quero pegar**: marque itens no pino e monte a rota só com eles, em **Caçadas**.
 - **Caçadas → Tenho pouco tempo**: diga se tem 10, 20, 30 ou 45 minutos e o app monta o circuito que cabe.
+- **Ir até lá** (em cada item): traça a linha de onde você está no jogo até o item, com a distância e o tempo. A mira atualiza onde você está.
 - **Metas → Zerar região**: medalha para cada região 100%, com o mapa das regiões.
 - **Perfil → Tema do mapa**: Pôr do sol, Noir, Esmeralda e Dia claro, liberados com 1, 3, 5 e 8 medalhas.
+
+Os nomes de rios, baías, ilhas, lagos e condados aparecem em português ("Lago Leonida", "Baía Catalan"); cidades, bairros, lojas, carros e armas
+ficam como no jogo. A busca aceita os dois nomes, e o cartão do item mostra o nome do jogo.
 
 No mapa: o botão de chama liga o **mapa de calor** do que falta pegar, e em **Camadas → Opções** fica o
 **modo sem spoiler** (escolha o capítulo em que você está). A lista **Perdíveis** fica em **Mais procurados**.
