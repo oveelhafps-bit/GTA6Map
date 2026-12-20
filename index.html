@@ -734,6 +734,31 @@ body.tapmode #rankPill,body.geobar #rankPill{opacity:0;pointer-events:none}
 .memc.ok{cursor:default}
 .memc.pop{animation:mempop .45s cubic-bezier(.3,1.5,.5,1)}
 @keyframes mempop{0%{transform:scale(1)}45%{transform:scale(1.07)}100%{transform:scale(1)}}
+/* mais animações: todas curtas, só quando algo acontece, e só com transform/opacity */
+#galBody.stag>*{animation:rise .42s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0)*38ms)}
+#galBody.stag .pt i{transform-origin:left;animation:growx .7s cubic-bezier(.2,1,.3,1) both;animation-delay:calc(var(--i,0)*38ms + 170ms)}
+@keyframes growx{from{transform:scaleX(0)}to{transform:none}}
+.act,.hitem,.fig,.tab{transition:transform .12s ease}
+.act:active{transform:scale(.96)}
+.hitem:active,.fig:active,.tab:active{transform:scale(.97)}
+.daily .dck.on svg{animation:pop .5s cubic-bezier(.2,1.3,.4,1) both}
+.gcard.daily.done{animation:dglow 1.5s ease-out}
+@keyframes dglow{0%{box-shadow:0 0 0 0 rgba(45,255,180,0)}35%{box-shadow:0 0 0 2px rgba(45,255,180,.9),0 0 30px rgba(45,255,180,.5)}100%{box-shadow:0 0 0 0 rgba(45,255,180,0)}}
+.fig.new{animation:slap .62s cubic-bezier(.2,1.35,.4,1) both;animation-delay:calc(var(--j,0)*85ms + 140ms)}
+@keyframes slap{0%{opacity:0;transform:scale(1.75) rotate(-10deg)}55%{opacity:1;transform:scale(.93) rotate(2deg)}78%{transform:scale(1.03) rotate(-1deg)}100%{transform:none}}
+.fig.new .fpic{position:relative;overflow:hidden}
+.fig.new .fpic::after{content:"";position:absolute;top:0;bottom:0;left:0;width:36%;z-index:2;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);animation:shine .9s ease-out both;animation-delay:calc(var(--j,0)*85ms + 560ms)}
+.memc.no{animation:shake .42s ease-in-out .3s}
+.memgrid.win .memc{animation:memwave .55s cubic-bezier(.3,1.4,.5,1) both;animation-delay:calc(var(--k,0)*55ms)}
+@keyframes memwave{0%{transform:none}40%{transform:translateY(-9px) scale(1.07)}100%{transform:none}}
+#themeFx{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0}
+#medalFx{position:fixed;left:50%;top:36%;z-index:26;width:0;height:0;pointer-events:none}
+#medalFx .disc{position:absolute;left:-52px;top:-52px;width:104px;height:104px;border-radius:50%;display:grid;place-items:center;color:#2a1200;overflow:hidden;background:radial-gradient(circle at 35% 30%,#fff6c2,#ffd23f 45%,#ff8c42);box-shadow:0 0 0 4px rgba(255,255,255,.85),0 0 0 9px rgba(255,210,63,.35),0 10px 40px rgba(255,140,66,.6);animation:medalin 2.1s cubic-bezier(.2,1,.3,1) both}
+#medalFx .disc svg{width:52px;height:52px}
+#medalFx .disc i{position:absolute;top:0;bottom:0;left:0;width:34%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.8),transparent);animation:shine .9s ease-out .45s both}
+#medalFx .rays{position:absolute;left:-112px;top:-112px;width:224px;height:224px;border-radius:50%;background:repeating-conic-gradient(rgba(255,210,63,.6) 0 9deg,transparent 9deg 22.5deg);-webkit-mask:radial-gradient(circle,transparent 50px,#000 56px,transparent 110px);mask:radial-gradient(circle,transparent 50px,#000 56px,transparent 110px);animation:medalrays 2.1s ease-out both}
+@keyframes medalin{0%{opacity:0;transform:scale(2.6) rotate(-18deg)}12%{opacity:1;transform:scale(.9) rotate(3deg)}20%{transform:scale(1.05)}28%{transform:scale(1)}80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-34px) scale(.86)}}
+@keyframes medalrays{0%{opacity:0;transform:scale(.4)}18%{opacity:1;transform:scale(1) rotate(20deg)}80%{opacity:.8;transform:scale(1.05) rotate(110deg)}100%{opacity:0;transform:scale(1.15) rotate(130deg)}}
 .memboard:empty{display:none}
 .memboard .num{text-align:right}
 .memboard .num small{display:block;margin:0;font:600 11px/1.2 Archivo,system-ui,sans-serif;color:var(--mute)}

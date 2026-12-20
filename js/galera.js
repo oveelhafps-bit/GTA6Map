@@ -49,6 +49,7 @@ let gtab = 'social';
 let draft = null;        // pino em edição
 let activeHunt = null;   // caçada mostrada no mapa
 let route = null;        // { start, stops: [i], km }
+let routeT0 = -1e9, routeP = 1, routeFr = [];   // a rota se desenha quando aparece: até onde já chegou (0 a 1) e a fração de cada parada
 let spin = null;         // resultado da roleta ainda não aceito
 let roleCat = 'tudo';
 let linkBox = '';
@@ -199,6 +200,18 @@ function countsOf(set, key) {
   return c;
 }
 const badgesOf = (c, p) => BADGES.filter((b) => b.test(c, p));
+let medalEl = null;
+function medalFx(B) {
+  if (A.REDUCED || !B) return;
+  if (medalEl) medalEl.remove();
+  const el = medalEl = document.createElement('div');
+  el.id = 'medalFx'; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = `<span class="rays"></span><span class="disc">${icon(B.icon)}<i></i></span>`;
+  document.body.appendChild(el);
+  const bye = () => { el.remove(); if (medalEl === el) medalEl = null; };
+  el.querySelector('.disc').addEventListener('animationend', (e) => { if (e.animationName === 'medalin') bye(); });
+  setTimeout(bye, 2600);
+}
 function checkBadges(announce) {
   if (!GIDX) return;
   const g = myGarage();
@@ -212,6 +225,7 @@ function checkBadges(announce) {
   const B = BADGES.find((b) => b.k === fresh[fresh.length - 1]);
   A.toast(`Medalha nova: ${B.n}!`);
   A.confetti(innerWidth / 2, 70, { n: 70, power: 7, angle: Math.PI / 2, spread: Math.PI * 1.5 });
+  medalFx(B);
   for (const k of fresh) pushFeed({ y: 'b', b: k });
 }
 
@@ -368,7 +382,7 @@ const sheet = $('galera'), body = $('galBody');
 const TABS = [['social', 'Social'], ['perfil', 'Perfil'], ['album', 'Álbum'], ['metas', 'Metas'], ['jogos', 'Jogos'], ['desafio', 'Desafio'], ['lucro', 'Lucro'], ['cacadas', 'Caçadas'], ['pinos', 'Pinos'], ['perto', 'Perto de mim']];
 function openGalera(tab) {
   if (tab) gtab = tab;
-  podAnim = true;
+  podAnim = true; bodySrc = null; bodyStag = true;
   A.closeOthers('galera'); A.hideToast();
   sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false');
   render();
@@ -392,8 +406,40 @@ $('galClose').onclick = closeGalera;
   const up = () => { if (y0 == null) return; y0 = null; sheet.style.transition = ''; sheet.style.transform = ''; if (dy > 70) closeGalera(); };
   handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
 }
+// quando a ordem de um placar muda, as linhas deslizam até o lugar novo e as barras crescem até o valor novo
+function boardSnap(root) {
+  const m = new Map();
+  if (A.REDUCED || !root || !root.animate) return m;
+  const parents = [];
+  for (const r of root.querySelectorAll('.rrow')) {
+    const b = r.querySelector('.tx b'), par = r.parentNode;
+    if (!b) continue;
+    let pi = parents.indexOf(par); if (pi < 0) pi = parents.push(par) - 1;
+    const bar = r.querySelector('.pt i');
+    m.set(pi + '|' + b.textContent, { y: r.getBoundingClientRect().top - par.getBoundingClientRect().top, w: bar ? bar.style.width : '' });
+  }
+  return m;
+}
+function boardPlay(root, snap) {
+  if (!snap.size || !root) return;
+  const parents = [];
+  for (const r of root.querySelectorAll('.rrow')) {
+    const b = r.querySelector('.tx b'), par = r.parentNode;
+    if (!b) continue;
+    let pi = parents.indexOf(par); if (pi < 0) pi = parents.push(par) - 1;
+    const o = snap.get(pi + '|' + b.textContent);
+    if (!o) { r.animate([{ opacity: 0, transform: 'translateX(18px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.16,1,.3,1)' }); continue; }
+    const dy = o.y - (r.getBoundingClientRect().top - par.getBoundingClientRect().top);
+    if (Math.abs(dy) > 2 && Math.abs(dy) < 600) {
+      r.style.position = 'relative'; r.style.zIndex = dy > 0 ? 2 : 1;      // quem sobe passa por cima
+      r.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.2,1.15,.35,1)' });
+    }
+    const bar = r.querySelector('.pt i');
+    if (bar && o.w && bar.style.width && o.w !== bar.style.width) bar.animate([{ width: o.w }, { width: bar.style.width }], { duration: 520, easing: 'cubic-bezier(.2,1,.3,1)' });
+  }
+}
 // redesenha só os cartões que mudaram: nos outros, fotos e animações não recomeçam a cada novidade da sala
-let bodySrc = null, bodyTab = '';
+let bodySrc = null, bodyTab = '', bodyStag = true, stagT = 0;
 function paintBody(h) {
   const tpl = document.createElement('template');
   tpl.innerHTML = h;
@@ -403,17 +449,26 @@ function paintBody(h) {
   if (!plain || !bodySrc || bodyTab !== gtab || bodySrc.length !== src.length || body.children.length !== src.length) {
     body.innerHTML = h;
     A.wireShots(body);
+    // abriu o painel ou trocou de aba: os cartões entram em cascata e as barras crescem
+    if (bodyStag && !A.REDUCED) {
+      let k = 0;
+      for (const el of body.children) el.style.setProperty('--i', Math.min(k++, 9));
+      body.classList.remove('stag'); void body.offsetWidth; body.classList.add('stag');
+      clearTimeout(stagT); stagT = setTimeout(() => body.classList.remove('stag'), 1100);
+    }
   } else {
     const old = body.children;
     for (let i = 0; i < src.length; i++) {
       if (src[i] === bodySrc[i]) continue;
       const o = old[i], n = kids[i];
       if (o.dataset.soft === 'mem' && n.dataset.soft === 'mem' && memSoftCard(o, n)) continue;
+      const snap = boardSnap(o);
       body.replaceChild(n, o);
       A.wireShots(n);
+      boardPlay(n, snap);
     }
   }
-  bodySrc = plain ? src : null; bodyTab = gtab;
+  bodySrc = plain ? src : null; bodyTab = gtab; bodyStag = false;
 }
 function render() {
   if (!sheet.classList.contains('open')) return;
@@ -432,7 +487,7 @@ function render() {
   const lb = $('gLinkBox'); if (lb) { lb.focus(); lb.select(); }
   if (gtab === 'desafio' && (chal || raceLive(raceCur()))) startTick(); else stopTick();
 }
-$('gtabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; gtab = b.dataset.tab; linkBox = ''; viewProfile = null; podAnim = true; render(); body.scrollTop = 0; });
+$('gtabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; gtab = b.dataset.tab; bodyStag = true; linkBox = ''; viewProfile = null; podAnim = true; render(); body.scrollTop = 0; });
 
 // ---------------------------------------------------------------- aba Perto de mim
 function nearList(limit) {
@@ -776,6 +831,7 @@ function showHunt(hu, fit) {
   for (const id of hu.ids) { const i = A.IDX.get(id); if (i != null) mask[i] = 1; }
   activeHunt = hu.id;
   route = computeRoute(hu);
+  if (fit && !A.REDUCED) routeT0 = performance.now() + 350;   // espera o mapa começar a voar até lá
   A.setMask(mask, 'Caçada ' + hu.nome);
   if (fit) {
     const xs = [], ys = [];
@@ -1506,8 +1562,8 @@ body.addEventListener('click', async (e) => {
     case 'profile': viewProfile = b.dataset.id; render(); body.scrollTop = 0; break;
     case 'profile-back': viewProfile = null; podAnim = true; render(); break;
     case 'rank-by': rankBy = b.dataset.k; podAnim = true; render(); break;
-    case 'go-perfil': gtab = 'perfil'; viewProfile = null; render(); body.scrollTop = 0; break;
-    case 'go-metas': gtab = 'metas'; viewProfile = null; render(); body.scrollTop = 0; break;
+    case 'go-perfil': gtab = 'perfil'; bodyStag = true; viewProfile = null; render(); body.scrollTop = 0; break;
+    case 'go-metas': gtab = 'metas'; bodyStag = true; viewProfile = null; render(); body.scrollTop = 0; break;
     // jogos
     case 'geo-start': geoStart(); break;
     case 'geo-ask': geoAsk(); break;
@@ -1811,7 +1867,7 @@ function pinShape(g, x, y, r) {
   g.closePath();
 }
 A.addLayer({
-  under(g) {
+  under(g, now) {
     if (lucro) {
       const pts = [];
       if (here) pts.push([A.sx(here.x), A.sy(here.y)]);
@@ -1828,9 +1884,25 @@ A.addLayer({
     const pts = [];
     if (route.start) pts.push([A.sx(route.start.x), A.sy(route.start.y)]);
     for (const i of route.stops) pts.push([A.sx(A.PX[i]), A.sy(A.PY[i])]);
-    if (pts.length < 2) return;
+    if (pts.length < 2) { routeP = 1; return; }
     g.lineJoin = 'round'; g.lineCap = 'round';
-    g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
+    // a linha se desenha do começo ao fim, e cada número aparece quando ela chega na parada
+    const dur = Math.min(1500, 500 + pts.length * 45), tt = (now - routeT0) / dur;
+    routeP = tt >= 1 ? 1 : tt <= 0 ? 0 : 1 - (1 - tt) ** 3;
+    if (routeP < 1) {
+      const len = [0];
+      for (let k = 1; k < pts.length; k++) len.push(len[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+      const total = len[len.length - 1] || 1, upto = total * routeP;
+      routeFr = len.map((l) => l / total);
+      g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length; k++) {
+        if (len[k] <= upto) { g.lineTo(pts[k][0], pts[k][1]); continue; }
+        const u = (upto - len[k - 1]) / Math.max(1e-6, len[k] - len[k - 1]);
+        g.lineTo(pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * u, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * u);
+        break;
+      }
+      A.requestDraw();
+    } else { g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); }
     g.strokeStyle = 'rgba(34,230,255,.22)'; g.lineWidth = 10; g.stroke();
     g.setLineDash([10, 8]);
     g.strokeStyle = 'rgba(160,250,255,.95)'; g.lineWidth = 3; g.stroke();
@@ -1848,6 +1920,7 @@ A.addLayer({
       route.stops.forEach((i, k) => {
         const x = A.sx(A.PX[i]) + 13, y = A.sy(A.PY[i]) - 15;
         if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return;
+        if (routeP < 1 && (routeFr[k + (route.start ? 1 : 0)] ?? 0) > routeP) return;   // a linha ainda não chegou aqui
         g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fillStyle = '#22e6ff'; g.fill();
         g.lineWidth = 2; g.strokeStyle = '#12061f'; g.stroke();
         g.fillStyle = '#12061f'; g.fillText(String(k + 1), x, y + 0.5);
@@ -2991,7 +3064,7 @@ function quizCard() {
 const MEM_N = 8, MEM_TTL = 24 * 36e5, MEM_GOOD = 13;
 let memMine = store.get('leonida:memMine', null);   // { id, got: [pares achados], mv: jogadas, t: início, ms: tempo no fim }
 let memSeen = store.get('leonida:memSeen', '');
-let memOpen = [], memTimer = 0, memBoardC = null;    // cartas viradas agora (no máximo 2)
+let memOpen = [], memTimer = 0, memBoardC = null, memWinT = 0;   // memWinT: até quando o tabuleiro fica na tela comemorando    // cartas viradas agora (no máximo 2)
 function memCands() {
   const out = [];
   for (let i = 0; i < A.N; i++) {
@@ -3091,7 +3164,10 @@ function memFlip(k) {
         A.confetti(innerWidth / 2, innerHeight * 0.45, { n: m.mv <= MEM_GOOD ? 120 : 70, power: 12 });
         checkBadges(true); publishMeSoon();
         memPaint();
-        setTimeout(() => { if (sheet.classList.contains('open') && gtab === 'jogos') render(); }, 750);
+        const grid = body.querySelector('.memgrid'), hold = A.REDUCED ? 750 : 1500;
+        memWinT = Date.now() + hold;                                                   // o resultado só entra depois da comemoração
+        if (grid && !A.REDUCED) setTimeout(() => grid.classList.add('win'), 380);      // onda nas cartas
+        setTimeout(() => { if (sheet.classList.contains('open') && gtab === 'jogos') render(); }, hold + 30);
         return;
       }
     } else {
@@ -3119,21 +3195,24 @@ function memPaint() {
     if (el.classList.contains('up') !== up) { el.classList.add('fl'); el.classList.toggle('up', up); }   // "fl" liga a animação só nas cartas que viraram
     if (got && !el.classList.contains('ok')) el.classList.add('ok', 'pop');
     else if (!got) el.classList.remove('ok', 'pop');
+    el.classList.toggle('no', memOpen.length === 2 && memOpen.includes(k));     // par errado: as duas balançam
     el.setAttribute('aria-label', memLabel(g, o, k, up, got));
   }
   const st = body.querySelector('.memstat');
   if (st) st.innerHTML = memStat(g, m);
   const sb = body.querySelector('.memboard');
-  if (sb) { const hb = memBoardHtml(g); if (sb.innerHTML !== hb) sb.innerHTML = hb; }
+  if (sb) { const hb = memBoardHtml(g); if (sb.innerHTML !== hb) { const snap = boardSnap(sb); sb.innerHTML = hb; boardPlay(sb, snap); } }
 }
 // chegou novidade da sala: troca só o placar e os textos, sem recriar as cartas
 function memSoftCard(old, neu) {
   if (old.dataset.id !== neu.dataset.id || old.dataset.ph !== neu.dataset.ph) return false;
+  const snap = boardSnap(old);
   for (const el of neu.querySelectorAll('[data-live]')) {
     const o = old.querySelector(`[data-live="${el.dataset.live}"]`);
     if (!o) return false;
     if (o.innerHTML !== el.innerHTML) o.innerHTML = el.innerHTML;
   }
+  boardPlay(old, snap);
   if (old.dataset.ph === 'play') memPaint();
   return true;
 }
@@ -3150,14 +3229,14 @@ function memCard() {
     if (g) { const w = memScores(g)[0]; h += `<p class="gnote">Última partida: ${w && w.done ? `${w.me ? 'você ganhou' : esc(w.nome) + ' ganhou'} com ${fmt(w.mv)} jogadas` : 'ninguém terminou'}.</p>`; }
     return h + '</div>';
   }
-  const m = memState(g), o = memBoard(g), done = memDone(g, m), sb = memBoardHtml(g);
+  const m = memState(g), o = memBoard(g), done = memDone(g, m) && Date.now() >= memWinT, sb = memBoardHtml(g);
   const foot = `<div data-live="foot"><div class="rboard memboard">${sb}</div>${!sb && !othersInRoom() ? '<p class="gnote">A galera da sala joga o mesmo tabuleiro e o placar aparece na hora.</p>' : ''}</div>`;
   let h = `<div class="gcard mem hl" data-soft="mem" data-id="${esc(g.id)}" data-ph="${done ? 'done' : 'play'}"><h3>${icon('layout-grid')}Jogo da memória</h3>`;
   if (!done) {
     h += `<p class="qmeta" data-live="meta"><span class="memstat">${memStat(g, m)}</span> · ${g.by === me.id ? 'você começou' : esc(g.nome) + ' começou'} ${ago(g.t0)}</p>
       <div class="memgrid" data-id="${esc(g.id)}">` + o.map((p, k) => {
       const i = A.IDX.get(g.ids[p]), c = catOf(i), got = m.got.includes(p), up = got || memOpen.includes(k);
-      return `<button class="memc${up ? ' up' : ''}${got ? ' ok' : ''}" data-act="mem-flip" data-k="${k}" aria-label="${esc(memLabel(g, o, k, up, got))}"><span class="memin"><span class="memback">${icon('layout-grid')}</span><span class="memface shotbox"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><img class="shot" src="${esc(A.shotUrl(i))}" alt="" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"><small>${esc(A.nameOf(i))}</small></span></span></button>`;
+      return `<button class="memc${up ? ' up' : ''}${got ? ' ok' : ''}" data-act="mem-flip" data-k="${k}" style="--k:${(k % 4) + (k >> 2)}" aria-label="${esc(memLabel(g, o, k, up, got))}"><span class="memin"><span class="memback">${icon('layout-grid')}</span><span class="memface shotbox"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><img class="shot" src="${esc(A.shotUrl(i))}" alt="" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"><small>${esc(A.nameOf(i))}</small></span></span></button>`;
     }).join('') + `</div><p class="gnote">Fotos do jogo: Open GTA 6 Map.</p>` + foot;
     return h + '</div>';
   }
@@ -3639,6 +3718,7 @@ function tempoCard() {
 
 // ================================================================ álbum de figurinhas
 let albumCat = store.get('leonida:albumCat', 'relogio'), albumN = 60;
+let albumSeenT = store.get('leonida:albumSeenT', 0), albumSeenTimer = 0;   // o que você pegou depois da última visita entra "colando"
 function tabAlbum() {
   const tot = {}, got = {};
   for (let i = 0; i < A.N; i++) { const c = catOf(i); if (c.t !== 1) continue; tot[c.k] = (tot[c.k] || 0) + 1; if (A.PF[i] & 128) got[c.k] = (got[c.k] || 0) + 1; }
@@ -3653,9 +3733,11 @@ function tabAlbum() {
   // as que você tem vêm primeiro; o número é o lugar dela no álbum
   const items = all.filter((i) => A.PF[i] & 128).concat(all.filter((i) => !(A.PF[i] & 128)));
   const n = got[c.k] || 0, t = tot[c.k], pc = (100 * n) / t, full = cats.filter((x) => (got[x.k] || 0) >= tot[x.k]).length;
+  let fresh = 0;
   const fig = (i) => {
     const on = A.PF[i] & 128, sh = on ? A.shotUrl(i) : '';
-    return `<button class="fig${on ? ' on' : ''}" data-act="pin" data-i="${i}" style="--c:${c.c}"><span class="fpic${sh ? ' shotbox' : ''}">${on ? `<span class="fic">${icon(c.i)}</span>` : `<b>${num.get(i)}</b>`}${sh ? `<img class="shot" src="${esc(sh)}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer">` : ''}</span><span class="fnm">${esc(A.nameOf(i))}</span></button>`;
+    const nu = on && fresh < 12 && (A.foundAt[A.REC[i][9]] || 0) > albumSeenT ? ++fresh : 0;
+    return `<button class="fig${on ? ' on' : ''}${nu ? ' new' : ''}" data-act="pin" data-i="${i}" style="--c:${c.c}${nu ? ';--j:' + (nu - 1) : ''}"><span class="fpic${sh ? ' shotbox' : ''}">${on ? `<span class="fic">${icon(c.i)}</span>` : `<b>${num.get(i)}</b>`}${sh ? `<img class="shot" src="${esc(sh)}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer">` : ''}</span><span class="fnm">${esc(A.nameOf(i))}</span></button>`;
   };
   let h = `<div class="gcard album${n >= t ? ' done' : ''}"><h3>${icon('book-open')}Álbum de figurinhas</h3>
     <p>Cada item que você pega vira figurinha, com a foto do jogo. O que falta fica com o espaço vazio e o número dele.${full ? ` <b>${fmt(full)}</b> ${full === 1 ? 'página completa' : 'páginas completas'}!` : ''}</p>
@@ -3663,6 +3745,7 @@ function tabAlbum() {
     <div class="mbig"><b>${fmt(n)}</b><span>de ${fmt(t)} figurinhas · ${pctTxt(pc)}${n >= t ? ' · página completa! 🏅' : ''}</span></div>
     <div class="pt big"><i style="display:block;height:100%;border-radius:12px;width:${Math.min(100, pc).toFixed(2)}%;background:${c.c};box-shadow:0 0 10px ${c.c}"></i></div></div>`;
   h += `<div class="figs">${items.slice(0, albumN).map(fig).join('')}</div>`;
+  if (fresh) { clearTimeout(albumSeenTimer); albumSeenTimer = setTimeout(() => { albumSeenT = Date.now(); store.set('leonida:albumSeenT', albumSeenT); }, 2500); }
   if (items.length > albumN) h += `<div class="acts"><button class="act" data-act="album-more">${icon('plus')}Mostrar mais ${fmt(Math.min(60, items.length - albumN))}</button></div>`;
   return h + '<p class="gnote">Toque numa figurinha para abrir o item no mapa. Fotos do jogo: Open GTA 6 Map.</p>';
 }
@@ -3851,6 +3934,32 @@ A.addLayer({
   },
 });
 
+// ================================================================ anel de "peguei" no mapa
+const foundFx = [];
+document.addEventListener('leonida:found', (e) => {
+  const d = e.detail || {};
+  if (A.REDUCED || !d.on || !d.ids || d.ids.length > 3) return;
+  for (const id of d.ids) { const i = A.IDX.get(id); if (i != null) foundFx.push({ i, t0: performance.now() }); }
+  while (foundFx.length > 6) foundFx.shift();
+  A.requestDraw();
+});
+A.addLayer({
+  over(g, now) {
+    if (!foundFx.length) return;
+    for (let k = foundFx.length - 1; k >= 0; k--) {
+      const f = foundFx[k], u = (now - f.t0) / 750;
+      if (u >= 1) { foundFx.splice(k, 1); continue; }
+      if (u < 0) continue;
+      const x = A.sx(A.PX[f.i]), y = A.sy(A.PY[f.i]), e = 1 - (1 - u) ** 3;
+      for (const [r0, w, al] of [[54, 3, 0.9], [30, 2, 0.6]]) {
+        g.beginPath(); g.arc(x, y, 8 + r0 * e, 0, Math.PI * 2);
+        g.lineWidth = w * (1 - u) + 0.5; g.strokeStyle = `rgba(45,255,180,${(al * (1 - u)).toFixed(3)})`; g.stroke();
+      }
+    }
+    if (foundFx.length) A.requestDraw();
+  },
+});
+
 // ================================================================ temas do mapa (liberam com medalhas)
 const THEMES = [
   { k: '', n: 'Neon', need: 0, sw: ['#1a0b3d', '#ff2a6d', '#22e6ff'] },
@@ -3871,8 +3980,15 @@ function setTheme(k) {
   const T = THEMES.find((x) => x.k === k);
   if (!T) return;
   if (myBadges.size < T.need) { const f = T.need - myBadges.size; A.toast(`${f === 1 ? 'Falta 1 medalha' : `Faltam ${f} medalhas`} para liberar o tema ${T.n}`); return; }
+  const was = A.theme || '';
   A.theme = k; store.set('leonida:theme', k);
   A.requestDraw();
+  if (was !== k && !A.REDUCED && document.body.animate) {
+    let el = document.getElementById('themeFx');
+    if (!el) { el = document.createElement('div'); el.id = 'themeFx'; el.setAttribute('aria-hidden', 'true'); document.body.appendChild(el); }
+    el.style.background = `radial-gradient(130% 95% at 50% 40%, ${{ por: '#ff7a3c', noir: '#d8d8d8', esm: '#19c37d', dia: '#a9c4ff' }[k] || '#b14cff'}, transparent 78%)`;
+    el.animate([{ opacity: 0 }, { opacity: 0.6, offset: 0.28 }, { opacity: 0 }], { duration: 700, easing: 'ease-out' });
+  }
   A.toast(k ? `Tema ${T.n} no mapa` : 'Mapa de volta ao neon');
   render();
 }
