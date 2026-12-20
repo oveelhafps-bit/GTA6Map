@@ -797,7 +797,7 @@ function computeRoute(hu) {
   const PX = A.PX, PY = A.PY, IDX = A.IDX;
   if (hu.id === 'ir') {
     const i = IDX.get(hu.ids[0]);
-    return { start: here, stops: i == null ? [] : [i], m: here && i != null ? dist(here.x, here.y, PX[i], PY[i]) : 0 };
+    return { start: here, stops: i == null ? [] : [i], m: goPath ? goPath.m : here && i != null ? dist(here.x, here.y, PX[i], PY[i]) : 0, path: goPath ? goPath.pts : null };
   }
   const pts = [];
   for (const id of hu.ids) { const i = IDX.get(id); if (i != null && !A.found.has(id)) pts.push(i); }
@@ -841,6 +841,7 @@ function showHunt(hu, fit) {
     const xs = [], ys = [];
     for (const id of hu.ids) { const i = A.IDX.get(id); if (i != null) { xs.push(A.PX[i]); ys.push(A.PY[i]); } }
     if (route.start) { xs.push(route.start.x); ys.push(route.start.y); }
+    if (route.path) for (const p of route.path) { xs.push(p[0]); ys.push(p[1]); }      // a rota pelas ruas pode dar a volta por fora
     if (xs.length) {
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
       const top = A.topInset(), bottom = 90;
@@ -1028,7 +1029,7 @@ document.addEventListener('leonida:found', (e) => {
   if (d.on && ids.length <= 3) for (const id of ids) if (id !== target) pushFeed({ y: 'f', i: id });
   if (target) finishChallenge();
   onRaceProgress();
-  if (activeHunt === 'ir' && d.on && ids.includes(goId)) { goId = null; A.clearMask(); }       // chegou e pegou: a rota sai
+  if (activeHunt === 'ir' && d.on && ids.includes(goId)) { goId = null; goPath = null; A.clearMask(); }       // chegou e pegou: a rota sai
   else if (activeHunt) { const hu = huntById(activeHunt); if (hu) { route = computeRoute(hu); A.requestDraw(); } }
   if (d.on) checkBadges(true);
   publishMeSoon();
@@ -1516,7 +1517,7 @@ $('modeCancel').onclick = cancelTap;
 function setHere(x, y) {
   here = { x: Math.round(x), y: Math.round(y) };
   store.set('leonida:here', here);
-  if (activeHunt === 'ir') { const hu = goHunt(); if (hu) showHunt(hu, false); }
+  if (activeHunt === 'ir') { goCalc(); const hu = goHunt(); if (hu) showHunt(hu, false); }
   else if (activeHunt) { const hu = huntById(activeHunt); if (hu) route = computeRoute(hu); }
   A.requestDraw();
 }
@@ -1892,8 +1893,11 @@ A.addLayer({
     }
     if (!route || !route.stops.length) return;
     const pts = [];
-    if (route.start) pts.push([A.sx(route.start.x), A.sy(route.start.y)]);
-    for (const i of route.stops) pts.push([A.sx(A.PX[i]), A.sy(A.PY[i])]);
+    if (route.path) for (const p of route.path) pts.push([A.sx(p[0]), A.sy(p[1])]);      // pelas ruas
+    else {
+      if (route.start) pts.push([A.sx(route.start.x), A.sy(route.start.y)]);
+      for (const i of route.stops) pts.push([A.sx(A.PX[i]), A.sy(A.PY[i])]);
+    }
     if (pts.length < 2) { routeP = 1; return; }
     g.lineJoin = 'round'; g.lineCap = 'round';
     // a linha se desenha do começo ao fim, e cada número aparece quando ela chega na parada
@@ -1913,9 +1917,9 @@ A.addLayer({
       }
       A.requestDraw();
     } else { g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); }
-    g.strokeStyle = 'rgba(34,230,255,.22)'; g.lineWidth = 10; g.stroke();
-    g.setLineDash([10, 8]);
-    g.strokeStyle = 'rgba(160,250,255,.95)'; g.lineWidth = 3; g.stroke();
+    g.strokeStyle = route.path ? 'rgba(34,230,255,.3)' : 'rgba(34,230,255,.22)'; g.lineWidth = route.path ? 11 : 10; g.stroke();
+    if (!route.path) g.setLineDash([10, 8]);                       // tracejado = linha reta; cheio = caminho pelas ruas
+    g.strokeStyle = 'rgba(160,250,255,.95)'; g.lineWidth = route.path ? 4 : 3; g.stroke();
     g.setLineDash([]);
   },
   obstacles(obst) {
@@ -1930,7 +1934,7 @@ A.addLayer({
       route.stops.forEach((i, k) => {
         const x = A.sx(A.PX[i]) + 13, y = A.sy(A.PY[i]) - 15;
         if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return;
-        if (routeP < 1 && (routeFr[k + (route.start ? 1 : 0)] ?? 0) > routeP) return;   // a linha ainda não chegou aqui
+        if (routeP < 1 && (route.path ? 1 : routeFr[k + (route.start ? 1 : 0)] ?? 0) > routeP) return;   // a linha ainda não chegou aqui
         g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fillStyle = '#22e6ff'; g.fill();
         g.lineWidth = 2; g.strokeStyle = '#12061f'; g.stroke();
         g.fillStyle = '#12061f'; g.fillText(String(k + 1), x, y + 0.5);
@@ -3667,23 +3671,141 @@ let wish = (store.get('leonida:wish', []) || []).filter((x) => typeof x === 'str
 const saveWish = () => store.set('leonida:wish', wish);
 let tempoHunt = null;
 // "caçadas" que não ficam na lista: favoritos, o circuito por tempo e a caçada do dia usam a mesma rota e o mesmo desenho
-// ---------------------------------------------------------------- ir até lá: de onde você está até o item escolhido
-let goId = null;
+// ================================================================ ruas: rota de verdade pela malha de estradas do jogo (gtageolib, CC BY 4.0)
+// O arquivo só é baixado na primeira vez que você pede uma rota (300 KB comprimido) e fica guardado no aparelho.
+let roads = null, roadsP = null;
+function loadRoads() {
+  if (roads) return Promise.resolve(roads);
+  if (!roadsP) roadsP = fetch('data/ruas.json').then((r) => { if (!r.ok) throw new Error('ruas'); return r.json(); }).then(buildRoads).catch(() => { roadsP = null; return null; });
+  return roadsP;
+}
+function buildRoads(D) {
+  const n = D.n.length >> 1, X = new Float32Array(n), Y = new Float32Array(n), W = D.w;
+  let x = 0, y = 0;
+  for (let k = 0; k < n; k++) { x += D.n[2 * k]; y += D.n[2 * k + 1]; X[k] = x; Y[k] = y; }
+  // passa por todos os trechos: (nó a, nó b, meta da rua)
+  const each = (fn) => { let p = 0, last = 0; while (p < W.length) { const cnt = W[p], meta = W[p + 1]; let a = last + W[p + 2]; for (let k = 1; k < cnt; k++) { const b = a + W[p + 2 + k]; fn(a, b, meta); a = b; } last = a; p += 2 + cnt; } };
+  // duas listas de vizinhos: respeitando a mão das ruas (d) e ignorando (u), que é a reserva quando a primeira não acha caminho
+  const offD = new Uint32Array(n + 1), offU = new Uint32Array(n + 1), par = new Int32Array(n);
+  for (let k = 0; k < n; k++) par[k] = k;
+  const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+  each((a, b, meta) => { const way = (meta >> 7) & 3; if (way !== 2) offD[a + 1]++; if (way !== 1) offD[b + 1]++; offU[a + 1]++; offU[b + 1]++; const ra = find(a), rb = find(b); if (ra !== rb) par[ra] = rb; });
+  for (let k = 0; k < n; k++) { offD[k + 1] += offD[k]; offU[k + 1] += offU[k]; }
+  const toD = new Uint32Array(offD[n]), costD = new Float32Array(offD[n]), toU = new Uint32Array(offU[n]), costU = new Float32Array(offU[n]);
+  const curD = offD.slice(0, n), curU = offU.slice(0, n);
+  each((a, b, meta) => {
+    const way = (meta >> 7) & 3, len = Math.hypot(X[b] - X[a], Y[b] - Y[a]);
+    const c = (len / ((meta & 127) * 0.447)) * (meta & 512 ? 3 : 1);         // segundos no limite da via; o que o GPS do jogo evita pesa o triplo
+    if (way !== 2) { toD[curD[a]] = b; costD[curD[a]++] = c; }
+    if (way !== 1) { toD[curD[b]] = a; costD[curD[b]++] = c; }
+    toU[curU[a]] = b; costU[curU[a]++] = c; toU[curU[b]] = a; costU[curU[b]++] = c;
+  });
+  // só a malha principal entra na busca do nó mais perto (as ilhas soltas do arquivo não levam a lugar nenhum)
+  const size = new Map();
+  for (let k = 0; k < n; k++) { const r = find(k); size.set(r, (size.get(r) || 0) + 1); }
+  let main = -1, best = 0;
+  for (const [r, c] of size) if (c > best) { best = c; main = r; }
+  const grid = new Map(), CELL = 300;
+  for (let k = 0; k < n; k++) {
+    if (find(k) !== main) continue;
+    const key = Math.floor((X[k] + 12000) / CELL) * 4096 + Math.floor((Y[k] + 12000) / CELL);
+    const a = grid.get(key); if (a) a.push(k); else grid.set(key, [k]);
+  }
+  roads = { n, X, Y, offD, toD, costD, offU, toU, costU, grid, CELL, g: new Float32Array(n), prev: new Int32Array(n) };
+  return roads;
+}
+function roadNearest(x, y) {
+  const R = roads, cx = Math.floor((x + 12000) / R.CELL), cy = Math.floor((y + 12000) / R.CELL);
+  let bi = -1, bd = Infinity;
+  for (let r = 0; r <= 12; r++) {
+    if (bi >= 0 && bd < (r - 1) * R.CELL) break;           // os anéis mais longe não podem ter nó mais perto
+    for (let ix = cx - r; ix <= cx + r; ix++) for (let iy = cy - r; iy <= cy + r; iy++) {
+      if (Math.max(Math.abs(ix - cx), Math.abs(iy - cy)) !== r) continue;
+      const a = R.grid.get(ix * 4096 + iy);
+      if (a) for (const k of a) { const d = Math.hypot(R.X[k] - x, R.Y[k] - y); if (d < bd) { bd = d; bi = k; } }
+    }
+  }
+  return bi < 0 ? null : { i: bi, d: bd };
+}
+// A*: o custo é o tempo; a estimativa é a reta até o destino na velocidade da via mais rápida
+function roadSearch(off, to, cost, s, t) {
+  const R = roads, g = R.g, prev = R.prev, X = R.X, Y = R.Y, tx = X[t], ty = Y[t], H = 1 / 31.3;
+  g.fill(Infinity);
+  const hf = [], hv = [];
+  const push = (f, v) => { let k = hf.length; hf.push(f); hv.push(v); while (k > 0) { const p = (k - 1) >> 1; if (hf[p] <= f) break; hf[k] = hf[p]; hv[k] = hv[p]; k = p; } hf[k] = f; hv[k] = v; };
+  const pop = () => {
+    const v = hv[0], lf = hf.pop(), lv = hv.pop(), m = hf.length;
+    if (m) { let k = 0; for (;;) { let c = 2 * k + 1; if (c >= m) break; if (c + 1 < m && hf[c + 1] < hf[c]) c++; if (hf[c] >= lf) break; hf[k] = hf[c]; hv[k] = hv[c]; k = c; } hf[k] = lf; hv[k] = lv; }
+    return v;
+  };
+  g[s] = 0; prev[s] = -1; push(Math.hypot(X[s] - tx, Y[s] - ty) * H, s);
+  while (hf.length) {
+    const f = hf[0], u = pop();
+    if (u === t) break;
+    const gu = g[u];
+    if (f > gu + Math.hypot(X[u] - tx, Y[u] - ty) * H + 0.01) continue;      // entrada velha na fila
+    for (let e = off[u], e1 = off[u + 1]; e < e1; e++) {
+      const v = to[e], ng = gu + cost[e];
+      if (ng < g[v]) { g[v] = ng; prev[v] = u; push(ng + Math.hypot(X[v] - tx, Y[v] - ty) * H, v); }
+    }
+  }
+  if (g[t] === Infinity) return null;
+  const nodes = [];
+  for (let k = t; k >= 0; k = prev[k]) nodes.push(k);
+  return { nodes: nodes.reverse(), sec: g[t] };
+}
+// rota de (ax, ay) até (bx, by): { pts, m, sec, off } ou null se a malha não ajuda (aí vale a reta)
+function roadRoute(ax, ay, bx, by) {
+  const R = roads;
+  if (!R) return null;
+  const s = roadNearest(ax, ay), t = roadNearest(bx, by);
+  if (!s || !t || s.d + t.d >= Math.hypot(bx - ax, by - ay)) return null;         // os dois pontos estão mais perto um do outro que da rua
+  const p = s.i === t.i ? { nodes: [s.i], sec: 0 } : roadSearch(R.offD, R.toD, R.costD, s.i, t.i) || roadSearch(R.offU, R.toU, R.costU, s.i, t.i);
+  if (!p) return null;
+  const pts = [[ax, ay]];
+  let m = s.d + t.d;
+  p.nodes.forEach((k, j) => { pts.push([R.X[k], R.Y[k]]); if (j) m += Math.hypot(R.X[k] - R.X[p.nodes[j - 1]], R.Y[k] - R.Y[p.nodes[j - 1]]); });
+  pts.push([bx, by]);
+  return { pts, m, sec: p.sec + (s.d + t.d) / 6, off: t.d };
+}
+A.roads = { load: loadRoads, route: (ax, ay, bx, by) => roadRoute(ax, ay, bx, by) };
+
+// ---------------------------------------------------------------- ir até lá: de onde você está até o item escolhido, pelas ruas
+let goId = null, goPath = null;      // goPath: a rota pelas ruas (ou null: sem a malha, vale a linha reta)
+function goCalc() {
+  goPath = null;
+  const i = goId ? A.IDX.get(goId) : null;
+  if (i != null && here && roads) goPath = roadRoute(here.x, here.y, A.PX[i], A.PY[i]);
+}
 function goHunt() {
   const i = goId ? A.IDX.get(goId) : null;
   if (i == null) return null;
-  const m = here ? dist(here.x, here.y, A.PX[i], A.PY[i]) : 0;
-  return { id: 'ir', nome: A.nameOf(i), ids: [goId], label: 'Ir até lá', info: `${A.nameOf(i)}: ${fmtDist(m)} em linha reta, uns ${fmtMin(estMin(m, 0))}` };
+  let info;
+  if (goPath) {
+    // o tempo da malha é no limite das vias; no jogo todo mundo anda bem mais rápido que isso
+    info = `${A.nameOf(i)}: ${fmtDist(goPath.m)} pelas ruas, uns ${fmtMin(Math.max(1, Math.round(goPath.sec / 1.4 / 60)))}` + (goPath.off >= 200 ? ` (os últimos ${fmtDist(goPath.off)} fora da rua)` : '');
+  } else {
+    const m = here ? dist(here.x, here.y, A.PX[i], A.PY[i]) : 0;
+    info = `${A.nameOf(i)}: ${fmtDist(m)} em linha reta, uns ${fmtMin(estMin(m, 0))}`;
+  }
+  return { id: 'ir', nome: A.nameOf(i), ids: [goId], label: 'Ir até lá', info };
 }
-function goShow(i) {
-  goId = A.REC[i][9];
-  const hu = goHunt();
+async function goShow(i) {
+  const id = A.REC[i][9];
+  goId = id; goPath = null;
   A.closePin(); closeGalera();
+  if (!roads) {
+    A.toast('Traçando a rota pelas ruas…');
+    await loadRoads();
+    if (goId !== id) return;                 // você já escolheu outra coisa enquanto carregava
+  }
+  goCalc();
+  const hu = goHunt();
   showHunt(hu, true);
   A.toast(`🧭 ${hu.info}`);
 }
 function goTo(i) {
-  if (activeHunt === 'ir' && goId === A.REC[i][9]) { goId = null; A.clearMask(); A.refreshPin(); return; }   // tocar de novo para a rota
+  if (activeHunt === 'ir' && goId === A.REC[i][9]) { goId = null; goPath = null; A.clearMask(); A.refreshPin(); return; }   // tocar de novo para a rota
   if (here) { goShow(i); return; }
   // sem saber onde você está não tem como traçar: marca primeiro e a rota aparece em seguida
   setTapMode('Toque no mapa onde você está no jogo', (x, y) => { setHere(x, y); goShow(i); }, () => A.select(i));

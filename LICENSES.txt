@@ -20,6 +20,8 @@ https://github.com/rolux/gtageolib — https://map.gtadb.org
 Licença: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
 Alterações: renderização própria em estilo neon noturno (cores, brilho da costa e das estradas,
 sombreamento do relevo, luzes da cidade).
+A malha de ruas das rotas (data/ruas.json, usada no "Ir até lá") é um resumo do routes.json dos mesmos geodados:
+nós, ligações, limite de velocidade e mão de cada rua.
 
 Missões e melhorias permanentes
 -------------------------------
