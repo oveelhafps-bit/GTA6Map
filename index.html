@@ -712,22 +712,27 @@ body.tapmode #rankPill,body.geobar #rankPill{opacity:0;pointer-events:none}
 .thm.on small{color:var(--cyan)}
 .thm.lock i{opacity:.4;filter:saturate(.5)}
 .thm.lock b{color:var(--mute)}
-/* jogo da memória */
-.memgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 6px;perspective:900px}
+/* jogo da memória (a carta vira em 2D: é leve em qualquer celular) */
+.memgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 6px}
 .memc{position:relative;aspect-ratio:1;padding:0;border:0;background:none;cursor:pointer;border-radius:14px;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.memin{position:absolute;inset:0;transform-style:preserve-3d;-webkit-transform-style:preserve-3d;transition:transform .38s cubic-bezier(.3,1.25,.5,1)}
-.memc.up .memin{transform:rotateY(180deg)}
-.memc:active .memin{transition-duration:.12s}
-.memback,.memface{position:absolute;inset:0;border-radius:14px;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:visibility 0s .16s}
+.memin{position:absolute;inset:0}
+.memc.fl.up .memin{animation:memfa .28s ease-in-out}
+.memc.fl:not(.up) .memin{animation:memfb .28s ease-in-out}
+@keyframes memfa{0%{transform:scaleX(1)}50%{transform:scaleX(.03)}100%{transform:scaleX(1)}}
+@keyframes memfb{0%{transform:scaleX(1)}50%{transform:scaleX(.03)}100%{transform:scaleX(1)}}
+.memback,.memface{position:absolute;inset:0;border-radius:14px;overflow:hidden}
+.memc.fl .memback,.memc.fl .memface{transition:visibility 0s .14s}
 .memback{display:grid;place-items:center;color:#fff;background:linear-gradient(140deg,#35125f,#7a1f6b 58%,#ff5e62);box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)}
 .memback svg{width:26px;height:26px;opacity:.9}
-.memface{transform:rotateY(180deg);display:grid;place-items:center;background:#140823;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);visibility:hidden}
+.memface{display:grid;place-items:center;background:#140823;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);visibility:hidden}
 .memc.up .memface{visibility:visible}
 .memc.up .memback{visibility:hidden}
+.memface.shotbox.ok img.shot{animation:none}
 .memface small{position:absolute;left:0;right:0;bottom:0;padding:12px 4px 4px;font:650 9.5px/1.15 Archivo,system-ui,sans-serif;color:#fff;text-align:center;background:linear-gradient(transparent,rgba(8,2,20,.92));display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.memface::after{content:"";position:absolute;inset:0;border-radius:14px;box-shadow:inset 0 0 0 2px transparent;transition:box-shadow .25s}
+.memface::after{content:"";position:absolute;inset:0;border-radius:14px;box-shadow:inset 0 0 0 2px transparent}
 .memc.ok .memface::after{box-shadow:inset 0 0 0 2px var(--mint)}
-.memc.ok{animation:mempop .45s cubic-bezier(.3,1.5,.5,1);cursor:default}
+.memc.ok{cursor:default}
+.memc.pop{animation:mempop .45s cubic-bezier(.3,1.5,.5,1)}
 @keyframes mempop{0%{transform:scale(1)}45%{transform:scale(1.07)}100%{transform:scale(1)}}
 .memboard:empty{display:none}
 .memboard .num{text-align:right}

@@ -78,9 +78,20 @@ const catOf = (i) => A.CATS[A.PC[i]];
 const trackable = (i) => catOf(i).t === 1;
 function weekStart() { const d = new Date(); const day = (d.getDay() + 6) % 7; d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - day); return d.getTime(); }
 const myCount = () => A.found.size;
-function weekCount() { const t0 = weekStart(); let n = 0; for (const k in A.foundAt) if (A.foundAt[k] >= t0 && A.found.has(k)) n++; return n; }
 function dayStart() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
-function dayCount() { const t0 = dayStart(); let n = 0; for (const k in A.foundAt) if (A.foundAt[k] >= t0 && A.found.has(k)) n++; return n; }
+let cntTick = 0, cntC = { k: '', w: 0, d: 0 };
+document.addEventListener('leonida:found', () => { cntTick++; });
+function wdCounts() {
+  const w0 = weekStart(), d0 = dayStart(), k = cntTick + ':' + A.found.size + ':' + d0;
+  if (cntC.k !== k) {
+    let w = 0, d = 0;
+    for (const id in A.foundAt) { const t = A.foundAt[id]; if (t >= w0 && A.found.has(id)) { w++; if (t >= d0) d++; } }
+    cntC = { k, w, d };
+  }
+  return cntC;
+}
+const weekCount = () => wdCounts().w;
+const dayCount = () => wdCounts().d;
 const fmtMoney = (v) => (v >= 1e6 ? `US$ ${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace('.', ',')} mi` : v >= 1e4 ? `US$ ${Math.round(v / 1000)} mil` : 'US$ ' + fmt(Math.round(v || 0)));
 const pctTxt = (p) => (p > 0 && p < 10 ? p.toFixed(1).replace('.', ',') : String(Math.round(p))) + '%';
 function myGarage() {
@@ -381,6 +392,29 @@ $('galClose').onclick = closeGalera;
   const up = () => { if (y0 == null) return; y0 = null; sheet.style.transition = ''; sheet.style.transform = ''; if (dy > 70) closeGalera(); };
   handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
 }
+// redesenha só os cartões que mudaram: nos outros, fotos e animações não recomeçam a cada novidade da sala
+let bodySrc = null, bodyTab = '';
+function paintBody(h) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = h;
+  const kids = [...tpl.content.children], src = kids.map((k) => k.outerHTML);
+  let plain = true;
+  for (const n of tpl.content.childNodes) if (n.nodeType === 3 && n.nodeValue.trim()) { plain = false; break; }
+  if (!plain || !bodySrc || bodyTab !== gtab || bodySrc.length !== src.length || body.children.length !== src.length) {
+    body.innerHTML = h;
+    A.wireShots(body);
+  } else {
+    const old = body.children;
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] === bodySrc[i]) continue;
+      const o = old[i], n = kids[i];
+      if (o.dataset.soft === 'mem' && n.dataset.soft === 'mem' && memSoftCard(o, n)) continue;
+      body.replaceChild(n, o);
+      A.wireShots(n);
+    }
+  }
+  bodySrc = plain ? src : null; bodyTab = gtab;
+}
 function render() {
   if (!sheet.classList.contains('open')) return;
   $('galSub').textContent = me.galera ? `Galera ${me.galera}` : 'Ranking, conquistas e rolês da galera';
@@ -392,9 +426,8 @@ function render() {
   if (linkBox) h += `<div class="gcard hl"><h3>Copie o link</h3><p>Não deu para copiar sozinho aqui. Segure o texto abaixo, copie e cole no grupo.</p><div class="fld"><textarea readonly id="gLinkBox">${esc(linkBox)}</textarea></div><div class="acts"><button class="act" data-act="linkbox-close">Fechar</button></div></div>`;
   if (!A.ready) h += '<p class="gnote">Carregando os locais…</p>';
   else h += ({ social: tabSocial, perto: tabPerto, cacadas: tabCacadas, pinos: tabPinos, desafio: tabDesafio, perfil: tabPerfil, metas: tabMetas, lucro: tabLucro, jogos: tabJogos, album: tabAlbum })[gtab]();
-  body.innerHTML = h;
+  paintBody(h);
   podAnim = false;
-  A.wireShots(body);
   if (gtab === 'jogos') quizTick(); else if (quizTimer) { clearTimeout(quizTimer); quizTimer = 0; }
   const lb = $('gLinkBox'); if (lb) { lb.focus(); lb.select(); }
   if (gtab === 'desafio' && (chal || raceLive(raceCur()))) startTick(); else stopTick();
@@ -1115,14 +1148,15 @@ window.addEventListener('pagehide', flushCache);
 let liveRenderT = 0;
 const typing = () => { const a = document.activeElement; return a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); };
 function onLive() {
-  clearTimeout(liveRenderT);
+  if (liveRenderT) return;
   liveRenderT = setTimeout(() => {
+    liveRenderT = 0;
     A.requestDraw();
     renderPill();
-    if (sheet.classList.contains('open') && !typing() && (gtab === 'social' || gtab === 'metas' || gtab === 'desafio' || (gtab === 'jogos' && !quizBusy() && !memSoft()) || (gtab === 'pinos' && !draft))) render();
+    if (sheet.classList.contains('open') && !typing() && (gtab === 'social' || gtab === 'metas' || gtab === 'desafio' || (gtab === 'jogos' && !quizBusy()) || (gtab === 'pinos' && !draft))) render();
     updateRecados();
     liveEvents();
-  }, 150);
+  }, 120);
 }
 const okPart = (s) => typeof s === 'string' && /^[a-z0-9-]{1,80}$/i.test(s);
 async function onRelayMsg(topic, payload) {
@@ -1140,8 +1174,14 @@ async function onRelayMsg(topic, payload) {
   if (!o || key !== live.key) return;
   const t = +o.t || 0;
   if ((live.ts[path] || 0) > t) return;                 // já temos uma versão mais nova
+  const val = o.v === undefined ? null : o.v;
+  if (live.ts[path] === t) {                            // a mesma mensagem, vinda de outro servidor (ou o eco da nossa)
+    let cur = live.data;
+    for (const k of parts) cur = cur && typeof cur === 'object' ? cur[k] : undefined;
+    if (JSON.stringify(cur === undefined ? null : cur) === JSON.stringify(val)) return;
+  }
   live.ts[path] = t;
-  setPath(parts, o.v === undefined ? null : o.v);
+  setPath(parts, val);
   saveCache();
   onLive();
 }
@@ -3076,22 +3116,25 @@ function memPaint() {
   const m = memState(g), o = memBoard(g);
   for (const el of grid.querySelectorAll('.memc')) {
     const k = +el.dataset.k, got = m.got.includes(o[k]), up = got || memOpen.includes(k);
-    el.classList.toggle('up', up); el.classList.toggle('ok', got);
+    if (el.classList.contains('up') !== up) { el.classList.add('fl'); el.classList.toggle('up', up); }   // "fl" liga a animação só nas cartas que viraram
+    if (got && !el.classList.contains('ok')) el.classList.add('ok', 'pop');
+    else if (!got) el.classList.remove('ok', 'pop');
     el.setAttribute('aria-label', memLabel(g, o, k, up, got));
   }
   const st = body.querySelector('.memstat');
   if (st) st.innerHTML = memStat(g, m);
   const sb = body.querySelector('.memboard');
-  if (sb) sb.innerHTML = memBoardHtml(g);
+  if (sb) { const hb = memBoardHtml(g); if (sb.innerHTML !== hb) sb.innerHTML = hb; }
 }
-// chegou novidade da sala no meio da partida: atualiza só o placar
-function memSoft() {
-  if (gtab !== 'jogos') return false;
-  const g = memCur();
-  if (!memLive(g)) return false;
-  const m = memState(g), grid = body.querySelector('.memgrid');
-  if (!m.t || memDone(g, m) || !grid || grid.dataset.id !== g.id) return false;
-  memPaint();
+// chegou novidade da sala: troca só o placar e os textos, sem recriar as cartas
+function memSoftCard(old, neu) {
+  if (old.dataset.id !== neu.dataset.id || old.dataset.ph !== neu.dataset.ph) return false;
+  for (const el of neu.querySelectorAll('[data-live]')) {
+    const o = old.querySelector(`[data-live="${el.dataset.live}"]`);
+    if (!o) return false;
+    if (o.innerHTML !== el.innerHTML) o.innerHTML = el.innerHTML;
+  }
+  if (old.dataset.ph === 'play') memPaint();
   return true;
 }
 function memLabel(g, o, k, up, got) {
@@ -3100,36 +3143,32 @@ function memLabel(g, o, k, up, got) {
 }
 function memCard() {
   const g = memCur(), live = memLive(g);
-  let h = `<div class="gcard mem${live ? ' hl' : ''}"><h3>${icon('layout-grid')}Jogo da memória</h3>`;
   if (!live) {
-    h += `<p>${MEM_N * 2} cartas com fotos do jogo: ache os ${MEM_N} pares com o mínimo de jogadas. O tabuleiro é o mesmo para a galera da sala, e o placar aparece na hora. Menos jogadas ganha, e o tempo desempata.</p>
+    let h = `<div class="gcard mem"><h3>${icon('layout-grid')}Jogo da memória</h3>
+      <p>${MEM_N * 2} cartas com fotos do jogo: ache os ${MEM_N} pares com o mínimo de jogadas. O tabuleiro é o mesmo para a galera da sala, e o placar aparece na hora. Menos jogadas ganha, e o tempo desempata.</p>
       <div class="acts"><button class="act primary" data-act="mem-start">${icon('layout-grid')}Começar partida</button></div>`;
     if (g) { const w = memScores(g)[0]; h += `<p class="gnote">Última partida: ${w && w.done ? `${w.me ? 'você ganhou' : esc(w.nome) + ' ganhou'} com ${fmt(w.mv)} jogadas` : 'ninguém terminou'}.</p>`; }
     return h + '</div>';
   }
-  const m = memState(g), o = memBoard(g);
-  if (!memDone(g, m)) {
-    h += `<p class="qmeta"><span class="memstat">${memStat(g, m)}</span> · ${g.by === me.id ? 'você começou' : esc(g.nome) + ' começou'} ${ago(g.t0)}</p>
+  const m = memState(g), o = memBoard(g), done = memDone(g, m), sb = memBoardHtml(g);
+  const foot = `<div data-live="foot"><div class="rboard memboard">${sb}</div>${!sb && !othersInRoom() ? '<p class="gnote">A galera da sala joga o mesmo tabuleiro e o placar aparece na hora.</p>' : ''}</div>`;
+  let h = `<div class="gcard mem hl" data-soft="mem" data-id="${esc(g.id)}" data-ph="${done ? 'done' : 'play'}"><h3>${icon('layout-grid')}Jogo da memória</h3>`;
+  if (!done) {
+    h += `<p class="qmeta" data-live="meta"><span class="memstat">${memStat(g, m)}</span> · ${g.by === me.id ? 'você começou' : esc(g.nome) + ' começou'} ${ago(g.t0)}</p>
       <div class="memgrid" data-id="${esc(g.id)}">` + o.map((p, k) => {
       const i = A.IDX.get(g.ids[p]), c = catOf(i), got = m.got.includes(p), up = got || memOpen.includes(k);
       return `<button class="memc${up ? ' up' : ''}${got ? ' ok' : ''}" data-act="mem-flip" data-k="${k}" aria-label="${esc(memLabel(g, o, k, up, got))}"><span class="memin"><span class="memback">${icon('layout-grid')}</span><span class="memface shotbox"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><img class="shot" src="${esc(A.shotUrl(i))}" alt="" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"><small>${esc(A.nameOf(i))}</small></span></span></button>`;
-    }).join('') + `</div><p class="gnote">Fotos do jogo: Open GTA 6 Map.</p>`;
-  } else {
-    const best = store.get('leonida:memBest', 0), sb = memBoardHtml(g);
-    h += `<p>Você fechou os ${g.ids.length} pares em <b>${fmt(m.mv)} jogadas</b> e <b>${fmtTime(m.ms)}</b>.${best && best === m.mv ? ' É o seu recorde!' : best ? ` Seu recorde é ${fmt(best)}.` : ''}</p>
-      <div class="rboard memboard">${sb}</div>
-      <div class="acts"><button class="act primary" data-act="mem-share">${icon('share-2')}Mandar resultado</button><button class="act" data-act="mem-start">${icon('layout-grid')}Nova partida</button></div>
-      <p class="gnote">As cartas desta partida (toque para ver no mapa):</p>`;
-    h += g.ids.map((id) => { const i = A.IDX.get(id); return i == null ? '' : `<button class="hitem" data-act="pin" data-i="${i}">${thumb(i)}<span class="tx"><b>${esc(A.nameOf(i))}</b><span>${esc(catOf(i).n)}</span></span></button>`; }).join('');
-    if (!sb && !othersInRoom()) h += '<p class="gnote">A galera da sala joga o mesmo tabuleiro e o placar aparece na hora.</p>';
+    }).join('') + `</div><p class="gnote">Fotos do jogo: Open GTA 6 Map.</p>` + foot;
     return h + '</div>';
   }
-  const sb = memBoardHtml(g);
-  h += `<div class="rboard memboard">${sb}</div>`;
-  if (!sb && !othersInRoom()) h += '<p class="gnote">A galera da sala joga o mesmo tabuleiro e o placar aparece na hora.</p>';
+  const best = store.get('leonida:memBest', 0);
+  h += `<p>Você fechou os ${g.ids.length} pares em <b>${fmt(m.mv)} jogadas</b> e <b>${fmtTime(m.ms)}</b>.${best && best === m.mv ? ' É o seu recorde!' : best ? ` Seu recorde é ${fmt(best)}.` : ''}</p>
+    ${foot}
+    <div class="acts"><button class="act primary" data-act="mem-share">${icon('share-2')}Mandar resultado</button><button class="act" data-act="mem-start">${icon('layout-grid')}Nova partida</button></div>
+    <p class="gnote">As cartas desta partida (toque para ver no mapa):</p>`;
+  h += g.ids.map((id) => { const i = A.IDX.get(id); return i == null ? '' : `<button class="hitem" data-act="pin" data-i="${i}">${thumb(i)}<span class="tx"><b>${esc(A.nameOf(i))}</b><span>${esc(catOf(i).n)}</span></span></button>`; }).join('');
   return h + '</div>';
 }
-
 function tabJogos() { return geoCard() + quizCard() + memCard(); }
 
 // ================================================================ cartão para o grupo (imagem para WhatsApp e story)

@@ -262,11 +262,13 @@ function drawLevel(L, load) {
     const t = getTile(L, tx, ty, load);
     if (!t || !t.ok) continue;
     t.last = frameNo;
+    const pic = tileSrc(t, lv, ty);
+    if (!pic) continue;
     const x0 = WORLD.x0 + tx * T, y1 = WORLD.y1 - ty * T;
     const x1 = x0 + t.img.naturalWidth * lv.res, y0 = y1 - t.img.naturalHeight * lv.res;
     const l = Math.round(sx(x0) * DPR), r = Math.round(sx(x1) * DPR);
     const tp = Math.round(sy(y1) * DPR), b = Math.round(sy(y0) * DPR);
-    ctx.drawImage(t.img, l, tp, r - l, b - tp);
+    ctx.drawImage(pic, l, tp, r - l, b - tp);
   }
 }
 function levelReady(L) {
@@ -278,9 +280,10 @@ function levelReady(L) {
 }
 function drawTiles() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = WATER;
+  ctx.fillStyle = themeWater();
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (!TI) return;
+  themeBudget = 2;
   const Lc = levelFor(view.s);
   // O nível mais fino só tem tiles perto de terra, então o de baixo vai sempre por baixo dele.
   // Nos outros níveis, se todos os tiles da tela já carregaram, basta desenhar esse nível.
@@ -291,30 +294,80 @@ function drawTiles() {
   for (let L = Ls; L <= Lc; L++) drawLevel(L, L >= Lc - 1 || L === 0);
   if (tiles.size > 34) {
     const old = [...tiles.entries()].filter(([, t]) => t.L !== 0 && t.last < frameNo - 2).sort((a, b) => a[1].last - b[1].last);
-    for (const [k, t] of old.slice(0, tiles.size - 28)) { t.img.src = ''; tiles.delete(k); }
+    for (const [k, t] of old.slice(0, tiles.size - 28)) { dropTheme(t); t.img.src = ''; tiles.delete(k); }
+  }
+  // tile com tema ocupa memória: só os que estão na tela (e os últimos vistos) ficam pintados
+  if (themedN > 14) {
+    const th = [...tiles.values()].filter((t) => t.th && t.last < frameNo).sort((a, b) => a.last - b.last);
+    for (const t of th.slice(0, themedN - 12)) dropTheme(t);
   }
 }
 
 // ---------------------------------------------------------------- temas do mapa
-// Uma camada de cor por cima dos tiles; calor, pinos e nomes vêm depois, com as cores de sempre.
+// Cada tile é pintado com o tema uma vez só e fica guardado: arrastar o mapa custa o mesmo com ou sem tema.
+// (Pintar a tela inteira com modo de mistura a cada quadro deixava o mapa pesado no celular.)
 // Só usa modos de mistura do canvas, que todos os navegadores têm (o filtro do canvas não funciona no Safari).
-function drawTheme(k) {
-  const w = canvas.width, h = canvas.height;
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const fill = (op, style, a = 1) => { ctx.globalCompositeOperation = op; ctx.globalAlpha = a; ctx.fillStyle = style; ctx.fillRect(0, 0, w, h); };
-  if (k === 'por') {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#ffb347'); g.addColorStop(0.5, '#ff5e62'); g.addColorStop(1, '#7a2a8a');
-    fill('soft-light', g); fill('screen', '#ff7a3c', 0.1);
-  } else if (k === 'noir') {
-    fill('saturation', '#000'); fill('overlay', '#fff', 0.12);
-  } else if (k === 'esm') {
-    fill('hue', '#19c37d'); fill('soft-light', '#0b3d2e', 0.35);
-  } else if (k === 'dia') {
-    fill('difference', '#fff'); fill('color', '#5b86d6'); fill('overlay', '#000', 0.25);
+const THEME_OPS = {
+  por: [['soft-light', 'grad'], ['screen', '#ff7a3c', 0.1]],
+  noir: [['saturation', '#000'], ['overlay', '#fff', 0.12]],
+  esm: [['hue', '#19c37d'], ['soft-light', '#0b3d2e', 0.35]],
+  dia: [['difference', '#fff'], ['color', '#5b86d6'], ['overlay', '#000', 0.25]],
+};
+const POR = [[255, 179, 71], [255, 94, 98], [122, 42, 138]];   // pôr do sol: do norte para o sul do mapa
+function porAt(f) {
+  f = Math.max(0, Math.min(1, f));
+  const k = f < 0.5 ? 0 : 1, u = f < 0.5 ? f * 2 : (f - 0.5) * 2, a = POR[k], b = POR[k + 1];
+  return `rgb(${Math.round(a[0] + (b[0] - a[0]) * u)},${Math.round(a[1] + (b[1] - a[1]) * u)},${Math.round(a[2] + (b[2] - a[2]) * u)})`;
+}
+function themeFill(g, k, w, h, f0, f1) {
+  for (const [op, st, al] of THEME_OPS[k]) {
+    g.globalCompositeOperation = op; g.globalAlpha = al == null ? 1 : al;
+    if (st === 'grad') {
+      const gr = g.createLinearGradient(0, 0, 0, h);
+      gr.addColorStop(0, porAt(f0));
+      if (f0 < 0.5 && f1 > 0.5) gr.addColorStop((0.5 - f0) / (f1 - f0), porAt(0.5));
+      gr.addColorStop(1, porAt(f1));
+      g.fillStyle = gr;
+    } else g.fillStyle = st;
+    g.fillRect(0, 0, w, h);
   }
-  ctx.restore();
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+}
+const themeNow = () => (API.theme && THEME_OPS[API.theme] ? API.theme : '');
+let themeBudget = 0, themedN = 0;
+function dropTheme(t) { if (t.th) { t.th.cv.width = t.th.cv.height = 0; t.th = null; themedN--; } }
+function tileSrc(t, lv, ty) {
+  const k = themeNow();
+  if (!k) { dropTheme(t); return t.img; }
+  if (t.th && t.th.k === k) return t.th.cv;
+  if (themeBudget <= 0) { requestDraw(); return null; }     // os outros entram nos próximos quadros
+  themeBudget--;
+  const w = t.img.naturalWidth, h = t.img.naturalHeight;
+  let cv = t.th && t.th.cv;
+  if (!cv) { cv = document.createElement('canvas'); themedN++; }
+  cv.width = w; cv.height = h;
+  const g = cv.getContext('2d');
+  g.drawImage(t.img, 0, 0);
+  const span = WORLD.y1 - WORLD.y0, top = ty * TI.tile * lv.res;
+  themeFill(g, k, w, h, top / span, (top + h * lv.res) / span);
+  t.th = { k, cv };
+  return cv;
+}
+// a cor da água fora dos tiles acompanha o tema
+let waterC = { k: null, v: WATER, cols: null };
+function themeWater() {
+  const k = themeNow();
+  if (!k) return WATER;
+  if (waterC.k !== k) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 1;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    const at = (f) => { g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = WATER; g.fillRect(0, 0, 1, 1); themeFill(g, k, 1, 1, f, f); const d = g.getImageData(0, 0, 1, 1).data; return `rgb(${d[0]},${d[1]},${d[2]})`; };
+    waterC = { k, v: at(0.5), cols: k === 'por' ? [at(0), at(0.5), at(1)] : null };
+  }
+  if (!waterC.cols) return waterC.v;
+  const gr = ctx.createLinearGradient(0, sy(WORLD.y1) * DPR, 0, sy(WORLD.y0) * DPR);
+  gr.addColorStop(0, waterC.cols[0]); gr.addColorStop(0.5, waterC.cols[1]); gr.addColorStop(1, waterC.cols[2]);
+  return gr;
 }
 
 // ---------------------------------------------------------------- sprites neon
@@ -690,7 +743,6 @@ const LAYERS = [];
 function draw(now = performance.now()) {
   frameNo++;
   drawTiles();
-  if (API.theme) drawTheme(API.theme);
   drawHeat();
   drawAreas();
   for (const ly of LAYERS) if (ly.under) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.under(ctx, now); }
