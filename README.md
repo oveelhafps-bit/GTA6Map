@@ -45,6 +45,8 @@ Com a galera na sala:
 - **Caçadas → Tenho pouco tempo**: diga se tem 10, 20, 30 ou 45 minutos e o app monta o circuito que cabe.
 - **Ir até lá** (em cada item): traça a rota pelas ruas, de onde você está no jogo até o item, com a distância e o tempo
   (usa a malha de estradas do gtageolib e respeita a mão das ruas). A mira atualiza onde você está.
+- **Primeira vez**: quem abre o app escolhe um nick antes de usar. Sem nick ninguém aparece no ranking, e a mesma tela
+  aceita o link ou o código da sala da galera. Nick repetido na mesma sala é recusado.
 - **Metas → Zerar região**: medalha para cada região 100%, com o mapa das regiões.
 - **Perfil → Tema do mapa**: Pôr do sol, Noir, Esmeralda e Dia claro, liberados com 1, 3, 5 e 8 medalhas.
 

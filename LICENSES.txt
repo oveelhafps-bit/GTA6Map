@@ -43,7 +43,12 @@ KeenGamer: https://www.keengamer.com/articles/guides/gta-6-all-bulletproof-car-l
 Ilustrações dos itens
 ---------------------
 Desenhos genéricos feitos por este app (silhuetas por tipo de item sobre um pôr do sol neon).
-Não são imagens do jogo. As fotos reais ficam nas páginas do Open GTA 6 Map, abertas pelo botão "Ver foto real".
+Não são imagens do jogo.
+
+Fotos dos itens
+---------------
+As fotos que aparecem no cartão do item, no álbum e nos jogos são imagens do jogo (Rockstar Games), carregadas
+direto do Open GTA 6 Map (gta6.fbritoferreira.com) na hora de mostrar. Não ficam guardadas neste repositório.
 
 Fontes tipográficas
 -------------------

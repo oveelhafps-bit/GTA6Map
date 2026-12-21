@@ -1053,7 +1053,8 @@ function readCode(text) {
   const m = t.match(/#g=([A-Za-z0-9_-]+)/);
   if (m) return { link: m[1] };
   const c = t.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return c.length >= 8 && c.length <= 24 && okCode(c) ? { code: c } : null;
+  // os códigos de sala têm 12 letras (20 nas salas mais antigas) e nunca usam l, o, 0 nem 1: o resto é erro de digitação
+  return (c.length === 12 || c.length === 20) && /^[a-km-np-z2-9]+$/.test(c) ? { code: c } : null;
 }
 const LOCAL_WS = /^ws:\/\/(localhost|127\.0\.0\.1):\d{2,5}\/mqtt$/;
 function brokerList() {
@@ -1302,7 +1303,7 @@ const myRecord = (away) => {
   return { nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, mb: store.get('leonida:memBest', 0), cd: dailyDays.length, rz: regDone(), s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: away ? 0 : Date.now() };
 };
 function publishMe(away) {
-  if (!sala || !live.key) return;
+  if (!sala || !live.key || !me.nome) return;
   const r = myRecord(away);
   setPath(['jogadores', me.id], r);
   liveSend('/jogadores/' + me.id, r);
@@ -1354,6 +1355,7 @@ async function leaveRoom() {
   if (live.key && live.conns.some((c) => c.up)) { await liveSend('/jogadores/' + me.id, null); await sleep(300); }
   liveStop();
 }
+let aloneT = 0;
 async function joinSala(s) {
   if (!okCode(s.code)) return;
   if (sala && sala.code !== s.code) {
@@ -1366,6 +1368,11 @@ async function joinSala(s) {
   liveStart();
   render();
   renderPill();
+  nickRoomLine();
+  // um código digitado errado também "entra", numa sala vazia: avisa, em vez de deixar a pessoa esperando sozinha
+  clearTimeout(aloneT);
+  const code = s.code;
+  aloneT = setTimeout(() => { if (sala && sala.code === code && live.status === 'on' && !othersInRoom()) A.toast('Ainda não tem mais ninguém nessa sala. Se você digitou o código, confira se está certo.'); }, 9000);
 }
 // convite recebido (link ou código digitado): sozinho na sala, entra direto; com gente, pergunta antes
 function gotInvite(obj) {
@@ -1495,9 +1502,14 @@ function applyGalera() {
 applyGalera();
 body.addEventListener('input', (e) => {
   const t = e.target;
-  if (t.id === 'gNome') { me.nome = clampStr(t.value, 24); saveMe(); publishMeSoon(); }
+  if (t.id === 'gNome') { const v = clampStr(t.value, 24); if (nickOk(v) || inFrame) { me.nome = v; saveMe(); publishMeSoon(); } }
   if (t.id === 'gFrase') { me.frase = clampStr(t.value, 60); saveMe(); publishMeSoon(); }
   if (t.id === 'gGalera') { me.galera = clampStr(t.value, 30); saveMe(); applyGalera(); $('galSub').textContent = me.galera ? `Galera ${me.galera}` : 'Ranking, conquistas e rolês da galera'; }
+});
+
+body.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.id === 'gNome' && !inFrame && !nickOk(t.value)) { t.value = me.nome; A.toast('O nick precisa de pelo menos 2 letras. Mantive o anterior.'); }
 });
 
 // ---------------------------------------------------------------- toque no mapa (posição, pino novo)
@@ -1547,7 +1559,9 @@ body.addEventListener('click', async (e) => {
     // perto
     case 'here-set': setTapMode('Toque no mapa onde você está no jogo', (x, y) => { setHere(x, y); if (activeHunt === 'ir' && goHunt()) A.toast(`🧭 ${goHunt().info}`); else openGalera('perto'); }); break;
     case 'here-show': closeGalera(); A.flyTo(here.x, here.y, Math.max(A.view.s, 0.5)); break;
-    case 'here-clear': here = null; store.set('leonida:here', null); if (activeHunt) { const hu = huntById(activeHunt); if (hu) route = computeRoute(hu); } A.requestDraw(); render(); break;
+    case 'here-clear': here = null; store.set('leonida:here', null);
+      if (activeHunt === 'ir') { goId = null; goPath = null; A.clearMask(); A.toast('Rota apagada: sem saber onde você está não dá para traçar.'); }
+      else if (activeHunt) { const hu = huntById(activeHunt); if (hu) route = computeRoute(hu); } A.requestDraw(); render(); break;
     // amigos
     case 'share-progress': {
       const ids = [...A.found];
@@ -1589,6 +1603,7 @@ body.addEventListener('click', async (e) => {
     }
     case 'geo-share': { const g = geoCur(); if (!g) break; const m = geoState(g); await shareText(`📸 Adivinha onde é (mapa de GTA 6): ${fmt(geoTotal(m))} pontos\n${m.d.map(geoEmoji).join('')}\n${baseUrl()}`); break; }
     case 'mem-start': memStart(); break;
+    case 'mem-swap': if (memSwapT > Date.now()) { memSwapT = 0; memStart(); } else { memSwapT = Date.now() + 4000; render(); setTimeout(() => { if (memSwapT && memSwapT <= Date.now() + 50) { memSwapT = 0; if (sheet.classList.contains('open') && gtab === 'jogos') render(); } }, 4100); } break;
     case 'mem-flip': memFlip(+b.dataset.k); break;
     case 'mem-share': { const g = memCur(); if (!g) break; const m = memState(g); await shareText(`🃏 Jogo da memória (mapa de GTA 6): ${g.ids.length} pares em ${fmt(m.mv)} jogadas e ${fmtTime(m.ms)}\n${baseUrl()}`); break; }
     case 'quiz-start': quizStart(); break;
@@ -1732,6 +1747,7 @@ body.addEventListener('click', async (e) => {
       const hu = newHunt(nm, act === 'hunt-new-vis' ? visibleIds(300) : []);
       if (act === 'hunt-new-vis') { closeGalera(); showHunt(hu, true); A.toast(`Caçada “${hu.nome}”: ${fmt(hu.ids.length)} itens`); }
       else { A.toast('Caçada criada. Abra um pino e toque em “Pôr na caçada”.'); render(); }
+      { const inp = $('gHuntName'); if (inp) inp.value = ''; }
       break;
     }
     case 'hunt-accept': {
@@ -3078,6 +3094,7 @@ function quizCard() {
 const MEM_N = 8, MEM_TTL = 24 * 36e5, MEM_GOOD = 13;
 let memMine = store.get('leonida:memMine', null);   // { id, got: [pares achados], mv: jogadas, t: início, ms: tempo no fim }
 let memSeen = store.get('leonida:memSeen', '');
+let memSwapT = 0;      // "Trocar o tabuleiro" pede um segundo toque (vale até este instante)
 let memOpen = [], memTimer = 0, memBoardC = null, memWinT = 0;   // memWinT: até quando o tabuleiro fica na tela comemorando    // cartas viradas agora (no máximo 2)
 function memCands() {
   const out = [];
@@ -3251,7 +3268,8 @@ function memCard() {
       <div class="memgrid" data-id="${esc(g.id)}">` + o.map((p, k) => {
       const i = A.IDX.get(g.ids[p]), c = catOf(i), got = m.got.includes(p), up = got || memOpen.includes(k);
       return `<button class="memc${up ? ' up' : ''}${got ? ' ok' : ''}" data-act="mem-flip" data-k="${k}" style="--k:${(k % 4) + (k >> 2)}" aria-label="${esc(memLabel(g, o, k, up, got))}"><span class="memin"><span class="memback">${icon('layout-grid')}</span><span class="memface shotbox"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><img class="shot" src="${esc(A.shotUrl(i))}" alt="" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"><small>${esc(A.nameOf(i))}</small></span></span></button>`;
-    }).join('') + `</div><p class="gnote">Fotos do jogo: Open GTA 6 Map.</p>` + foot;
+    }).join('') + `</div><p class="gnote">Fotos do jogo: Open GTA 6 Map.</p>` + foot +
+      `<div class="acts" data-live="swap"><button class="act" data-act="mem-swap">${icon('layout-grid')}${memSwapT > Date.now() ? 'Toque de novo: troca para a sala toda' : 'Trocar o tabuleiro'}</button></div>`;
     return h + '</div>';
   }
   const best = store.get('leonida:memBest', 0);
@@ -4289,6 +4307,82 @@ function renderPill() {
 document.addEventListener('leonida:found', renderPill);
 setInterval(renderPill, 60000);
 
+// ---------------------------------------------------------------- primeira vez: escolher o nick
+// Sem nick ninguém aparece no ranking: quem abre o app pela primeira vez (ou ainda não tem nick) escolhe um antes de usar.
+const nickOk = (v) => clampStr(v, 24).length >= 2;
+let nickDlg = null, nickHeld = [];
+function nickRoomLine() {
+  if (!nickDlg) return;
+  const inRoom = !!(sala && !sala.auto);
+  nickDlg.querySelector('.nroom').textContent = inRoom
+    ? `Você já está na sala${sala.g ? ' da galera ' + sala.g : ' da galera'}. Só falta o nick para aparecer no ranking.`
+    : 'É com ele que você aparece no ranking da galera.';
+  nickDlg.querySelector('.ncode').hidden = inRoom;
+}
+function nickClose() {
+  const d = nickDlg;
+  if (!d) return;
+  nickDlg = null;
+  for (const el of nickHeld) el.inert = false;
+  nickHeld = [];
+  d.classList.add('out');
+  setTimeout(() => d.remove(), 260);
+}
+function askNick() {
+  if (nickDlg || me.nome || inFrame) return;
+  const d = document.createElement('div');
+  d.id = 'nick';
+  d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'nickT');
+  d.innerHTML = `<form novalidate>
+    <div class="script" aria-hidden="true">bem-vindo</div>
+    <h2 id="nickT">Escolha seu nick</h2>
+    <p class="nroom"></p>
+    <div class="fld who"><button type="button" class="ava" aria-label="Trocar a cor do avatar" style="--c:${okColor(me.cor)}">?</button><input id="nickIn" maxlength="24" placeholder="Como a galera te chama" aria-label="Seu nick" autocomplete="nickname" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></div>
+    <div class="fld ncode"><label for="nickCode">Link ou código da sala (opcional)</label><input id="nickCode" placeholder="Cole aqui o convite da galera" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><small>Sem convite? Entre assim mesmo e chame a galera depois, em Social.</small></div>
+    <p class="err" role="alert"></p>
+    <button class="act primary" type="submit" disabled>${icon('trophy')}Entrar no ranking</button>
+    <p class="nfoot">Avatar, cor e frase você muda depois em Social › Perfil.</p></form>`;
+  nickDlg = d;
+  // o resto do app fica parado até ter um nick (o aviso do topo continua falando)
+  nickHeld = [...document.body.children].filter((el) => !el.inert && !/^(SCRIPT|STYLE|LINK)$/.test(el.tagName) && el.id !== 'toast' && el.id !== 'load');
+  for (const el of nickHeld) el.inert = true;
+  document.body.appendChild(d);
+  const form = d.querySelector('form'), inp = d.querySelector('#nickIn'), code = d.querySelector('#nickCode'), av = d.querySelector('.ava'), go = d.querySelector('.act'), err = d.querySelector('.err');
+  const say = (t) => { err.textContent = t; };
+  nickRoomLine();
+  inp.addEventListener('input', () => {
+    const v = clampStr(inp.value, 24);
+    av.textContent = (v[0] || '?').toUpperCase();
+    go.disabled = !nickOk(v);
+    say(v.length === 1 ? 'Pelo menos 2 letras.' : '');
+  });
+  av.addEventListener('click', () => { me.cor = COLORS[(COLORS.indexOf(me.cor) + 1) % COLORS.length]; av.style.setProperty('--c', me.cor); saveMe(); });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = clampStr(inp.value, 24);
+    if (!nickOk(v)) { say('O nick precisa de pelo menos 2 letras.'); inp.focus(); return; }
+    const lp = liveData('jogadores');
+    if (lp) for (const id in lp) {
+      if (id !== me.id && lp[id] && clampStr(lp[id].nome, 24).toLowerCase() === v.toLowerCase()) { say('Já tem alguém com esse nick na sala. Escolha outro.'); inp.focus(); return; }
+    }
+    let inv = null;
+    const raw = code.value.trim(), inRoom = !!(sala && !sala.auto);
+    if (raw && !inRoom) {
+      inv = readCode(raw);
+      if (!inv) { say('Não reconheci esse link ou código. Confira, ou deixe em branco.'); code.focus(); return; }
+    }
+    me.nome = v;
+    saveMe();
+    nickClose();
+    if (sheet.classList.contains('open')) render();
+    if (inv) { if (inv.link) importPayload(inv.link); else gotInvite({ k: 's', code: inv.code, g: '', de: '' }); return; }
+    publishMe();
+    if (inRoom) { openGalera('social'); A.toast(`Boa, ${v}! Você já aparece no ranking da galera.`); }
+    else A.toast(`Boa, ${v}! Para juntar a galera no mesmo ranking, mande o convite em Social.`);
+  });
+  setTimeout(() => { try { inp.focus({ preventScroll: true }); } catch (e2) { /* sem foco */ } }, 350);
+}
+
 // ---------------------------------------------------------------- início
 function boot() {
   buildOrder();
@@ -4306,6 +4400,7 @@ function boot() {
   ensureSala();
   if (sala) liveStart();
   handleHash();
+  askNick();
   A.requestDraw();
 }
 if (A.ready) boot(); else document.addEventListener('leonida:ready', boot, { once: true });

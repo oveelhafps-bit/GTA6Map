@@ -1489,6 +1489,7 @@ document.addEventListener('pointerdown', (e) => {
 });
 document.addEventListener('pointermove', (e) => {
   if (!sideDrag) return;
+  if (!(e.buttons & 1)) { endSideDrag(); return; }
   const dx = e.clientX - sideDrag.x;
   if (!sideDrag.moved && Math.abs(dx) < 6) return;
   sideDrag.moved = true; sideDrag.el.classList.add('sdrag');
@@ -1521,6 +1522,8 @@ function placeSide() {
   const el = sideRow;
   if (!el || !el.isConnected || !canSide(el)) { sideBtns[0].hidden = sideBtns[1].hidden = true; return; }
   const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+  const at = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)));
+  if (!at || !(el.contains(at) || at.closest('.sidearrow'))) { sideRow = null; sideBtns[0].hidden = sideBtns[1].hidden = true; return; }     // fila escondida ou coberta
   const mid = r.top + parseFloat(cs.paddingTop) + (r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / 2;
   sideBtns[0].hidden = el.scrollLeft <= 2;
   sideBtns[1].hidden = el.scrollLeft >= el.scrollWidth - el.clientWidth - 2;
@@ -1538,6 +1541,8 @@ document.addEventListener('pointerover', (e) => {
 });
 document.addEventListener('scroll', (e) => { if (sideRow && e.target && (e.target === sideRow || (e.target.contains && e.target.contains(sideRow)))) placeSide(); }, true);
 addEventListener('resize', placeSide);
+document.addEventListener('click', () => { if (sideRow) setTimeout(placeSide, 380); });      // uma folha pode ter fechado
+document.addEventListener('keydown', () => { if (sideRow) setTimeout(placeSide, 380); });
 
 // ---------------------------------------------------------------- controles
 $('zin').onclick = () => zoomBy(2);
