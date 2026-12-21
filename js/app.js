@@ -1468,6 +1468,77 @@ results.addEventListener('click', (e) => {
   select(i, { fly: 'zoom' });
 });
 
+// ---------------------------------------------------------------- filas que rolam para o lado (no computador não tem dedo para arrastar)
+// Vale para os filtros do topo, as abas das folhas e as filas de botões: roda do mouse, arrastar com o mouse e setas nas pontas.
+const SIDE = '.chips, .tabs, .chiprow.scroll';
+const canSide = (el) => !!el && el.scrollWidth > el.clientWidth + 2;
+document.addEventListener('wheel', (e) => {
+  const el = e.target.closest && e.target.closest(SIDE);
+  if (!canSide(el) || e.ctrlKey) return;
+  const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+  if (!d) return;
+  const before = el.scrollLeft;
+  el.scrollLeft += d * (e.deltaMode === 1 ? 30 : 1);
+  if (el.scrollLeft !== before) e.preventDefault();      // só segura a roda enquanto a fila ainda anda
+}, { passive: false });
+let sideDrag = null;
+document.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'mouse' || e.button !== 0) return;
+  const el = e.target.closest && e.target.closest(SIDE);
+  if (canSide(el)) sideDrag = { el, x: e.clientX, left: el.scrollLeft, moved: false };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!sideDrag) return;
+  const dx = e.clientX - sideDrag.x;
+  if (!sideDrag.moved && Math.abs(dx) < 6) return;
+  sideDrag.moved = true; sideDrag.el.classList.add('sdrag');
+  sideDrag.el.scrollLeft = sideDrag.left - dx;
+  placeSide();
+});
+function endSideDrag() {
+  const s = sideDrag; sideDrag = null;
+  if (!s || !s.moved) return;
+  s.el.classList.remove('sdrag');
+  // soltar depois de arrastar não conta como clique no botão que estava embaixo
+  const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+  document.addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => document.removeEventListener('click', stop, true), 80);
+}
+document.addEventListener('pointerup', endSideDrag);
+document.addEventListener('pointercancel', endSideDrag);
+// setas: aparecem nas pontas da fila quando o mouse passa por ela e ainda tem coisa para aquele lado
+let sideRow = null, sideHideT = 0;
+const sideBtns = [-1, 1].map((dir) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'sidearrow'; b.hidden = true;
+  b.setAttribute('aria-label', dir < 0 ? 'Rolar para a esquerda' : 'Rolar para a direita');
+  b.innerHTML = icon(dir < 0 ? 'chevron-left' : 'chevron-right');
+  b.onclick = () => { if (sideRow) sideRow.scrollBy({ left: dir * Math.max(140, sideRow.clientWidth * 0.7), behavior: REDUCED ? 'auto' : 'smooth' }); };
+  document.body.appendChild(b);
+  return b;
+});
+function placeSide() {
+  const el = sideRow;
+  if (!el || !el.isConnected || !canSide(el)) { sideBtns[0].hidden = sideBtns[1].hidden = true; return; }
+  const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+  const mid = r.top + parseFloat(cs.paddingTop) + (r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / 2;
+  sideBtns[0].hidden = el.scrollLeft <= 2;
+  sideBtns[1].hidden = el.scrollLeft >= el.scrollWidth - el.clientWidth - 2;
+  sideBtns[0].style.left = Math.max(r.left, 0) + 4 + 'px';
+  sideBtns[1].style.left = Math.min(r.right, innerWidth) - 34 + 'px';
+  sideBtns[0].style.top = sideBtns[1].style.top = mid - 15 + 'px';
+}
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse' || !e.target.closest) return;      // só para mouse de verdade: no toque, o dedo já arrasta
+  if (e.target.closest('.sidearrow')) { clearTimeout(sideHideT); return; }
+  const el = e.target.closest(SIDE);
+  clearTimeout(sideHideT);
+  if (el) { sideRow = el; placeSide(); }
+  else if (sideRow) sideHideT = setTimeout(() => { sideRow = null; placeSide(); }, 300);
+});
+document.addEventListener('scroll', (e) => { if (sideRow && e.target && (e.target === sideRow || (e.target.contains && e.target.contains(sideRow)))) placeSide(); }, true);
+addEventListener('resize', placeSide);
+
 // ---------------------------------------------------------------- controles
 $('zin').onclick = () => zoomBy(2);
 $('zout').onclick = () => zoomBy(0.5);
