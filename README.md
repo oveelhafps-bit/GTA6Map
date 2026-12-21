@@ -54,6 +54,8 @@ Com a galera na sala:
   de salvar quando há progresso novo sem backup.
 - **Mapa**: cidade, mata, brejo e areia com cores próprias, relevo com curvas de nível, prédios com volume, ruas nítidas de
   perto com nome, escudos de rodovia e busca por rua. De perto, pinos no mesmo ponto se abrem em volta dele.
+- **Rotas pelas ruas** em todas as caçadas (e no Quero pegar, Tenho pouco tempo e Montar rota), respeitando a mão das ruas.
+  O cartão do item diz perto de que rua ele fica, e a rua buscada acende no mapa.
 - **Metas → Zerar região**: medalha para cada região 100%, com o mapa das regiões.
 - **Perfil → Tema do mapa**: Pôr do sol, Noir, Esmeralda e Dia claro, liberados com 1, 3, 5 e 8 medalhas.
 

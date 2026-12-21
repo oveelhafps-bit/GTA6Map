@@ -421,8 +421,10 @@ function loadStreetNames() {
   if (!vlabP) vlabP = fetchJSON('data/vias.json').then((D) => { VLAB = D; requestDraw(); return D; }).catch(() => { setTimeout(() => { vlabP = null; }, 15000); return null; });
   return vlabP;
 }
+let ruasP = null;
+function loadRuas() { if (!ruasP) ruasP = fetchJSON('data/ruas.json').catch((e) => { ruasP = null; throw e; }); return ruasP; }
 function loadVias() {
-  if (!viasP) viasP = Promise.all([loadStreetNames(), fetchJSON('data/ruas.json')]).then(([D, R]) => { if (D) { buildVias(D, R); requestDraw(); } else throw new Error('vias'); }).catch(() => { setTimeout(() => { viasP = null; }, 15000); });
+  if (!viasP) viasP = Promise.all([loadStreetNames(), loadRuas()]).then(([D, R]) => { if (D) { buildVias(D, R); requestDraw(); } else throw new Error('vias'); }).catch(() => { setTimeout(() => { viasP = null; }, 15000); });
   return viasP;
 }
 function buildVias(D, R) {
@@ -436,7 +438,8 @@ function buildVias(D, R) {
     return c;
   };
   const add = (c, path, k, x, y) => { if (k) path.lineTo(x, -y); else path.moveTo(x, -y); if (x < c.x0) c.x0 = x; if (x > c.x1) c.x1 = x; if (y < c.y0) c.y0 = y; if (y > c.y1) c.y1 = y; };
-  const W = R.w;
+  const W = R.w, wnm = new Uint16Array(D.c.length), seg = [];
+  for (let k = 0, w = 0; k < D.k.length; k += 2) { wnm.fill(D.k[k], w, w + D.k[k + 1]); w += D.k[k + 1]; }
   for (let p = 0, last = 0, w = 0; p < W.length; w++) {
     const cnt = W[p]; let a = last + W[p + 2];
     const ids = [a]; for (let k = 1; k < cnt; k++) { a += W[p + 2 + k]; ids.push(a); }
@@ -446,28 +449,69 @@ function buildVias(D, R) {
     const c = cellAt(X[mid], Y[mid]), key = cl * 100 + wd;
     let path = c.g.get(key); if (!path) { path = new Path2D(); c.g.set(key, path); }
     ids.forEach((i, k) => add(c, path, k, X[i], Y[i]));
+    if (wnm[w]) for (let k = 1; k < ids.length; k++) seg.push(X[ids[k - 1]], Y[ids[k - 1]], X[ids[k]], Y[ids[k]], wnm[w]);
   }
   for (const t of D.t) { const c = cellAt(t[0], t[1]); if (!c.rail) c.rail = new Path2D(); for (let k = 0; k < t.length; k += 2) add(c, c.rail, k, t[k], t[k + 1]); }
   for (const c of cells.values()) c.g = [...c.g].map(([k, path]) => ({ cl: Math.floor(k / 100), w: k % 100, path })).sort((a, b) => a.cl - b.cl || a.w - b.w);
-  D.c = D.t = null;
+  // trechos com nome, numa grade de 300 m: para saber em que rua cai um ponto e para acender a rua buscada
+  const S = SEG = { d: Float32Array.from(seg), g: new Map() };
+  for (let k = 0; k < S.d.length; k += 5) {
+    const [x0, y0, x1, y1] = S.d.subarray(k, k + 4), a0 = Math.floor(Math.min(x0, x1) / 300), a1 = Math.floor(Math.max(x0, x1) / 300), b0 = Math.floor(Math.min(y0, y1) / 300), b1 = Math.floor(Math.max(y0, y1) / 300);
+    for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) { const key = a + '_' + b; if (S.g.has(key)) S.g.get(key).push(k); else S.g.set(key, [k]); }
+  }
+  D.c = D.t = D.k = null;
   VIAS = [...cells.values()];
 }
-let viaPic = null, viaT = 0;
-const VMARG = 150;
-function paintVias() {
-  const pt0 = performance.now();
-  const w = W + 2 * VMARG, h = H + 2 * VMARG, s = view.s;
-  if (!viaPic) viaPic = { cv: document.createElement('canvas') };
-  const V = viaPic, cw = Math.round(w * DPR), ch = Math.round(h * DPR);
-  if (V.cv.width !== cw || V.cv.height !== ch) { V.cv.width = cw; V.cv.height = ch; }
-  const g = V.cv.getContext('2d');
-  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
-  V.x0 = view.cx - w / 2 / s; V.y1 = view.cy + h / 2 / s; V.s = s; V.w = w; V.h = h; V.th = themeNow(); V.dpr = DPR;
+let SEG = null;
+// nome da rua mais perto de um ponto (até max metros), ou ''
+function streetAt(x, y, max = 130) {
+  if (!SEG || !VLAB) return '';
+  const a = Math.floor(x / 300), b = Math.floor(y / 300); let bd = max, bn = 0;
+  for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (const k of SEG.g.get(i + '_' + j) || []) {
+    const d = SEG.d, x0 = d[k], y0 = d[k + 1], dx = d[k + 2] - x0, dy = d[k + 3] - y0, t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy || 1)));
+    const e = Math.hypot(x - x0 - dx * t, y - y0 - dy * t);
+    if (e < bd) { bd = e; bn = d[k + 4]; }
+  }
+  return bn ? VLAB.r[bn - 1][0] : '';
+}
+// rua buscada: fica acesa no mapa por um tempo
+let hotSt = null;
+function lightStreet(nm) {
+  const n = VLAB.r.findIndex((r) => r[0] === nm) + 1, d = SEG.d, P = new Path2D(); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let k = 0; k < d.length; k += 5) if (d[k + 4] === n) {
+    P.moveTo(d[k], -d[k + 1]); P.lineTo(d[k + 2], -d[k + 3]);
+    x0 = Math.min(x0, d[k], d[k + 2]); x1 = Math.max(x1, d[k], d[k + 2]); y0 = Math.min(y0, d[k + 1], d[k + 3]); y1 = Math.max(y1, d[k + 1], d[k + 3]);
+  }
+  if (x1 < x0) return null;
+  const h = hotSt = { P, t0: performance.now() };
+  setTimeout(() => { if (hotSt === h) { hotSt = null; requestDraw(); } }, 20000);
+  return { x0, x1, y0, y1 };
+}
+function drawHotStreet(now) {
+  if (!hotSt) return;
+  const k = view.s * DPR, a = REDUCED ? 1 : Math.min(1, Math.max(0, (now - hotSt.t0) / 500));
+  ctx.setTransform(k, 0, 0, k, (W / 2 - view.cx * view.s) * DPR, (H / 2 + view.cy * view.s) * DPR);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const [w, c] of [[16, 'rgba(255,210,63,.22)'], [9, 'rgba(255,210,63,.35)'], [3.4, '#ffe27a']]) { ctx.globalAlpha = a; ctx.lineWidth = w / view.s; ctx.strokeStyle = c; ctx.stroke(hotSt.P); }
+  ctx.globalAlpha = 1;
+  if (a < 1) requestDraw();
+}
+let viaPic = null, viaJob = null, viaT = 0;
+const VMARG = 190, VAHEAD = 80;
+// a pintura das ruas é feita em fatias, uma por quadro, enquanto o desenho anterior continua na tela
+function* paintVias(cv) {
+  const w = W + 2 * VMARG, h = H + 2 * VMARG, s = view.s, cw = Math.round(w * DPR), ch = Math.round(h * DPR);
+  if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+  const g = cv.getContext('2d'), th = themeNow();
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.setLineDash([]); g.clearRect(0, 0, cw, ch);
+  const V = { cv, x0: view.cx - w / 2 / s, y1: view.cy + h / 2 / s, s, w, h, th, dpr: DPR };
   const k = s * DPR, x1 = V.x0 + w / s, y0 = V.y1 - h / s;
   g.setTransform(k, 0, 0, k, -V.x0 * k, V.y1 * k);
   g.lineCap = g.lineJoin = 'round';
   const on = VIAS.filter((c) => c.x1 > V.x0 - 20 && c.x0 < x1 + 20 && c.y1 > y0 - 20 && c.y0 < V.y1 + 20);
   const t = Math.min(1, Math.max(0, (s - VIA_MIN) / 0.55)), mix = t * t * (3 - 2 * t);
+  let n = 0;
+  yield V;
   for (const [lo, hi] of [[0, 3], [4, 4], [5, 5]]) {      // cada andar cobre o de baixo: via expressa passa por cima da avenida
     for (const pass of [0, 1]) for (const c of on) for (const q of c.g) {
       if (q.cl < lo || q.cl > hi || (!pass && q.cl < 2 && s < 0.62)) continue;
@@ -475,10 +519,11 @@ function paintVias() {
       g.lineWidth = pass ? Math.max(bw - e, bw * 0.4) : bw + e * 0.6;
       g.strokeStyle = themeColor(pass ? mixHex(st[0], st[2], mix * 0.92) : st[1]);
       g.stroke(q.path);
+      if (++n % 14 === 0) yield V;
     }
     if (s > 0.7) {                                        // faixa tracejada no meio da pista
       g.globalAlpha = Math.min(1, (s - 0.7) / 0.35) * 0.75; g.lineCap = 'butt'; g.setLineDash([4, 6]);
-      for (const c of on) for (const q of c.g) if (q.cl >= Math.max(2, lo) && q.cl <= hi && q.w >= 6) { g.lineWidth = Math.max(0.45, 0.9 / s); g.strokeStyle = themeColor(q.cl >= 4 ? '#ffd0e6' : '#d9b3ff'); g.stroke(q.path); }
+      for (const c of on) for (const q of c.g) if (q.cl >= Math.max(2, lo) && q.cl <= hi && q.w >= 6) { g.lineWidth = Math.max(0.45, 0.9 / s); g.strokeStyle = themeColor(q.cl >= 4 ? '#ffd0e6' : '#d9b3ff'); g.stroke(q.path); if (++n % 14 === 0) yield V; }
       g.setLineDash([]); g.lineCap = 'round'; g.globalAlpha = 1;
     }
   }
@@ -486,26 +531,35 @@ function paintVias() {
     g.lineWidth = 2.6; g.strokeStyle = themeColor('#2f9fb4'); g.stroke(c.rail);
     g.lineCap = 'butt'; g.setLineDash([1.4, 3]); g.lineWidth = 1.4; g.strokeStyle = themeColor('#0f2a3c'); g.stroke(c.rail); g.setLineDash([]); g.lineCap = 'round';
   }
-  V.ms = performance.now() - pt0; API.viaStat = [++V.n || (V.n = 1), V.ms];
 }
+const viaCovers = (V, m) => V.x0 <= wx(-m) && V.x0 + V.w / V.s >= wx(W + m) && V.y1 >= wy(-m) && V.y1 - V.h / V.s <= wy(H + m);
+let viaSpare = null;
 function drawVias() {
-  if (view.s < VIA_MIN || !TI) { if (viaPic && view.s < VIA_MIN * 0.6) { viaPic.cv.width = viaPic.cv.height = 0; viaPic = null; } return; }
-  if (!VIAS) { if (booted) loadVias(); return; }
-  const V = viaPic, s = view.s;
-  const covers = V && V.x0 <= wx(0) + 1 && V.x0 + V.w / V.s >= wx(W) - 1 && V.y1 >= wy(0) - 1 && V.y1 - V.h / V.s <= wy(H) + 1;
-  const same = V && Math.abs(V.s / s - 1) < 0.002;
-  const now = performance.now();
-  if (!V || V.th !== themeNow() || V.dpr !== DPR || !covers || (!same && now - V.zt > 130)) { paintVias(); viaPic.zt = 1e18; }
-  else if (!same) {                                       // zoom em andamento: estica o desenho e refaz quando parar
-    if (V.lastS !== s) { V.zt = now; V.lastS = s; }
-    clearTimeout(viaT); viaT = setTimeout(requestDraw, 150);
+  if (view.s < VIA_MIN || !TI) {
+    if ((viaPic || viaSpare) && view.s < VIA_MIN * 0.6) { for (const c of [viaPic && viaPic.cv, viaSpare, viaJob && viaJob.cv]) if (c) c.width = c.height = 0; viaPic = viaSpare = viaJob = null; }
+    return;
   }
-  const P = viaPic;
+  if (!VIAS) { if (booted) loadVias(); return; }
+  const s = view.s, now = performance.now(), ok = (V) => V && V.th === themeNow() && V.dpr === DPR && V.w === W + 2 * VMARG && V.h === H + 2 * VMARG;
+  let V = viaPic;
+  const must = !ok(V) || !viaCovers(V, 0) || s / V.s > 2.2;      // sem nada que sirva para mostrar: pinta tudo agora
+  if (viaJob && (viaJob.V.s !== s || !ok(viaJob.V) || !viaCovers(viaJob.V, 0))) { viaSpare = viaJob.cv; viaJob = null; }      // o mapa andou demais: recomeça
+  let same = V && Math.abs(V.s / s - 1) < 0.002;
+  if (drawVias.s !== s) { drawVias.s = s; drawVias.t = now; }
+  if (!viaJob && (must || (same ? !viaCovers(V, VAHEAD) : now - drawVias.t > 110))) {
+    const cv = viaSpare || document.createElement('canvas'); viaSpare = null;
+    const it = paintVias(cv); viaJob = { cv, it, V: it.next().value };
+  }
+  if (viaJob) {
+    let r = viaJob.it.next();
+    if (must) while (!r.done) r = viaJob.it.next();
+    if (r.done) { viaSpare = V ? V.cv : null; V = viaPic = viaJob.V; viaJob = null; same = true; } else requestDraw();
+  } else if (!same) { clearTimeout(viaT); viaT = setTimeout(requestDraw, 125); }
+  API.viaBusy = !!viaJob;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = Math.min(1, (s - VIA_MIN) / 0.08 + 0.05);
-  const k = s / P.s, near = Math.abs(k - 1) < 0.002;
-  const l = sx(P.x0) * DPR, tp = sy(P.y1) * DPR;
-  if (near) ctx.drawImage(P.cv, Math.round(l), Math.round(tp)); else ctx.drawImage(P.cv, l, tp, P.cv.width * k, P.cv.height * k);
+  const k = s / V.s, l = sx(V.x0) * DPR, tp = sy(V.y1) * DPR;
+  if (Math.abs(k - 1) < 0.002) ctx.drawImage(V.cv, Math.round(l), Math.round(tp)); else ctx.drawImage(V.cv, l, tp, V.cv.width * k, V.cv.height * k);
   ctx.globalAlpha = 1;
 }
 // nomes das ruas, deitados sobre a pista, e escudos das rodovias
@@ -544,11 +598,11 @@ function drawStreetNames(placed, free) {
       placed.push(r); seen.push([n, x, y]); put(sp, x, y, 0);
     }
   }
-  if (s < VIA_MIN) return;
+  if (s < 0.2) return;
   const seen = [];
   for (const [ni, X, Y, an, len, rk] of VLAB.l) {
     const x = sx(X), y = sy(Y);
-    if (x < -20 || x > W + 20 || y < 20 || y > H + 20 || len * s < 62) continue;
+    if (x < -20 || x > W + 20 || y < 20 || y > H + 20 || len * s < 62 || (s < VIA_MIN && rk < 3)) continue;
     if (seen.some((q) => q[0] === ni && Math.hypot(q[1] - x, q[2] - y) < 230)) continue;
     const sp = streetSprite(VLAB.s[ni], 5 + rk);
     if (len * s < sp.w + 6) continue;
@@ -641,7 +695,7 @@ function clustersFor(s) {
   const b = Math.floor(Math.log2(s) * 3);
   let cl = clusterCache.get(b);
   if (cl) return cl;
-  const cell = CELL / 2 ** (b / 3);
+  const cell = CELL * (b <= -14 ? 1.45 : b <= -12 ? 1.2 : 1) / 2 ** (b / 3);      // mapa inteiro na tela: menos bolinhas, com espaço para os nomes
   const m = new Map();
   cl = [];
   for (let i = 0; i < N; i++) {
@@ -676,7 +730,7 @@ function clustersFor(s) {
 const LST = {
   county: { f: 'italic 600 14px', fam: FAM, c: '#ff9fd0', min: 140, max: 1e9, p: 0, glow: 'rgba(255,42,109,.7)' },
   region: { f: 'italic 700 15px', fam: FAM, c: '#ffd3ea', min: 90, max: 2600, p: 1 },
-  city: { f: '400 17px', fam: DISP, c: '#ffffff', min: 70, max: 2400, p: 2, glow: 'rgba(255,42,109,1)' },
+  city: { f: '400 17px', fam: DISP, c: '#ffffff', min: 44, max: 2400, p: 2, glow: 'rgba(255,42,109,1)' },
   water: { f: 'italic 500 14px', fam: FAM, c: '#8ff6ff', min: 90, max: 3500, p: 3, glow: 'rgba(34,230,255,.6)' },
   nature: { f: 'italic 600 13px', fam: FAM, c: '#a8ffd6', min: 70, max: 2000, p: 4 },
   area: { f: '650 13px', fam: FAM, c: '#ecdfff', min: 80, max: 1800, p: 5 },
@@ -710,15 +764,17 @@ function drawLabels(obst) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const placed = obst.slice();
   const free = (r) => { for (const p of placed) if (r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1]) return false; return true; };
-  for (const L of LABELS) {
+  if (!LABELS.far && LABELS.length) LABELS.far = LABELS.slice().sort((a, b) => (b.k === 'city') - (a.k === 'city'));      // de longe, cidade vem antes de condado
+  for (const L of view.s < 0.06 && LABELS.far || LABELS) {
     const st = LST[L.k]; if (!st) continue;
     const px = L.s * view.s;
     if (px < st.min || px > st.max) continue;
-    const x = sx(L.x), y0 = sy(L.y);
-    if (x < -160 || x > W + 160 || y0 < -30 || y0 > H + 30) continue;
+    const xc = sx(L.x), y0 = sy(L.y);
+    if (xc < -160 || xc > W + 160 || y0 < -30 || y0 > H + 30) continue;
     const sp = labelSprite(L, st);
     const step = sp.fs + 12;
-    for (const y of [y0, y0 - step, y0 + step]) {
+    const big = (L.k === 'city' || L.k === 'county') && view.s < 0.09, hw = sp.w * 0.35;
+    for (const [x, y] of big ? [[xc, y0], [xc, y0 - step], [xc, y0 + step], [xc - hw, y0], [xc + hw, y0], [xc - hw, y0 - step], [xc + hw, y0 - step], [xc - hw, y0 + step], [xc + hw, y0 + step], [xc, y0 - step * 1.6], [xc, y0 + step * 1.6]] : [[xc, y0], [xc, y0 - step], [xc, y0 + step]]) {
       const r = [x - sp.w / 2 - 4, y - sp.fs / 2 - 4, x + sp.w / 2 + 4, y + sp.fs / 2 + 4];
       if (!free(r)) continue;
       placed.push(r);
@@ -970,6 +1026,7 @@ function draw(now = performance.now()) {
   drawVias();
   drawHeat();
   drawAreas();
+  drawHotStreet(now);
   for (const ly of LAYERS) if (ly.under) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.under(ctx, now); }
   const layer = pinLayer();
   for (const ly of LAYERS) if (ly.obstacles) ly.obstacles(layer.obst);
@@ -1230,7 +1287,7 @@ function select(i, opt = {}) {
     <div class="banner${shot ? ' shotbox' : ''}">${banner}${shot ? `<a class="shotlink" href="${esc(shot)}" target="_blank" rel="noopener" aria-label="Abrir a foto"><img class="shot" src="${esc(shot)}" alt="Foto de ${esc(name)} no jogo" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"></a><span class="shotcred">${shotCred}</span>` : ''}</div>
     <div class="hd">
       <span class="badge" style="--c:${cat.c}">${icon(cat.i)}</span>
-      <div><h2>${esc(name)}</h2><div class="sub">${esc([typ, area].filter(Boolean).join(' · '))}</div>${EN.has(r[3]) ? `<div class="sub ingame">No jogo: ${esc(EN.get(r[3]))}</div>` : ''}</div>
+      <div><h2>${esc(name)}</h2><div class="sub">${esc([typ, area].filter(Boolean).join(' · '))}</div><div class="sub prua" id="pinRua" hidden></div>${EN.has(r[3]) ? `<div class="sub ingame">No jogo: ${esc(EN.get(r[3]))}</div>` : ''}</div>
       <button class="x" id="pinClose" aria-label="Fechar">${icon('x')}</button>
     </div>
     <div class="tags">${tags.join('')}</div>
@@ -1245,6 +1302,7 @@ function select(i, opt = {}) {
     </div>
     ${links}`;
   $('pinClose').onclick = closePin;
+  loadVias().then(() => { const el = $('pinRua'), rua = sel === i ? streetAt(PX[i], PY[i]) : ''; if (el && rua) { el.innerHTML = icon('route') + 'Perto da ' + esc(rua); el.hidden = false; } });
   wireShots(pinBody);
   if (!opt.keepScroll && !REDUCED) {
     [...pinBody.children].forEach((el, k) => el.style.setProperty('--i', Math.min(k, 9)));
@@ -1695,7 +1753,12 @@ results.addEventListener('click', (e) => {
   if (b.dataset.rua != null) {
     const r = lastRuas[+b.dataset.rua];
     closeResults(); q.blur(); closePin();
-    flyTo(r[1], r[2], 0.75);
+    loadVias().then(() => {
+      const b2 = SEG && lightStreet(r[0]);
+      if (!b2) { flyTo(r[1], r[2], 0.75); return; }
+      const top = topInset(), s = Math.min(0.9, (W - 70) / Math.max(60, b2.x1 - b2.x0), (H - top - 110) / Math.max(60, b2.y1 - b2.y0));
+      flyTo((b2.x0 + b2.x1) / 2, (b2.y0 + b2.y1) / 2 + (top - 90) / 2 / s, s);
+    });
     toast('📍 ' + r[0]);
     return;
   }
@@ -1925,6 +1988,7 @@ async function start(hot) {
     if (hot && hot.q) { q.value = hot.q; $('sbox').classList.toggle('has', true); }
     API.ready = true; booted = true;
     setTimeout(loadStreetNames, 400);
+    setTimeout(loadVias, 3500);
     document.dispatchEvent(new CustomEvent('leonida:ready'));
     if (!store.get('gta6map:seen2', false)) {
       setTimeout(() => { if (!document.body.classList.contains('sheet-open')) toast('Veja o ranking em “Mais procurados” e toque nos pinos'); }, 700);
@@ -1974,6 +2038,7 @@ const API = window.LEONIDA = {
   select(i, opt) { reveal(i); select(i, Object.assign({ fly: 'zoom' }, opt)); },
   refreshPin() { if (sel >= 0) select(sel, { keepScroll: true, keepPulse: true }); },
   closePin, closeOthers, syncSheetClass, setMask, clearMask, setFoundMany,
+  streetAt, loadRuas,
   // onde o pino está desenhado na tela (de perto, pinos juntos se abrem em volta do ponto)
   pinAt(i) { const o = view.s >= NOCLUSTER && i !== sel ? spreadFor(view.s).get(i) : null; return o ? [sx(o[0]) + o[2], sy(o[1]) + o[3]] : [sx(PX[i]), sy(PY[i])]; },
   fitAll() { const v = fitView(); flyTo(v.cx, v.cy, v.s, 700); },

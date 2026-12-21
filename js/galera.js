@@ -793,7 +793,7 @@ function tabCacadas() {
     const f = huntFound(hu), on = activeHunt === hu.id, cur = huntCur === hu.id;
     h += `<div class="gcard${on ? ' hl' : ''}"><h3>${esc(hu.nome)}</h3>
       <p>${fmt(f)} de ${fmt(hu.ids.length)} encontrados${hu.de ? ' · de ' + esc(hu.de) : ''}${cur ? ' · <b>recebe os novos itens</b>' : ''}</p>
-      ${on && route ? `<p>Rota: <b>${fmtDist(route.m)}</b> em linha reta, ${fmt(route.stops.length)} parada${route.stops.length === 1 ? '' : 's'}${here ? ', saindo de onde você está' : ''}, uns <b>${fmtMin(estMin(route.m, route.stops.length))}</b> de carro.</p>` : ''}
+      ${on && route ? `<p>Rota: <b>${fmtDist(route.m)}</b> ${route.path ? 'pelas ruas' : 'em linha reta'}, ${fmt(route.stops.length)} parada${route.stops.length === 1 ? '' : 's'}${here ? ', saindo de onde você está' : ''}, uns <b>${fmtMin(rtMin())}</b> de carro.</p>` : ''}
       <div class="acts">${on ? `<button class="act primary" data-act="hunt-next" data-id="${hu.id}">${icon('navigation')}Próxima parada</button><button class="act" data-act="hunt-stop">${icon('x')}Parar de mostrar</button>`
         : `<button class="act primary" data-act="hunt-show" data-id="${hu.id}"${hu.ids.length ? '' : ' disabled'}>${icon('route')}Ver no mapa e rota</button>`}
       <button class="act" data-act="hunt-share" data-id="${hu.id}"${hu.ids.length ? '' : ' disabled'}>${icon('share-2')}Mandar</button>
@@ -811,7 +811,7 @@ function computeRoute(hu) {
   const PX = A.PX, PY = A.PY, IDX = A.IDX;
   if (hu.id === 'ir') {
     const i = IDX.get(hu.ids[0]);
-    return { start: here, stops: i == null ? [] : [i], m: goPath ? goPath.m : here && i != null ? dist(here.x, here.y, PX[i], PY[i]) : 0, path: goPath ? goPath.pts : null };
+    return { start: here, stops: i == null ? [] : [i], m: goPath ? goPath.m : here && i != null ? dist(here.x, here.y, PX[i], PY[i]) : 0, path: goPath ? goPath.pts : null, at: goPath ? [goPath.pts.length - 1] : null };
   }
   const pts = [];
   for (const id of hu.ids) { const i = IDX.get(id); if (i != null && !A.found.has(id)) pts.push(i); }
@@ -842,13 +842,36 @@ function computeRoute(hu) {
   }
   let m = 0, px = sx0, py = sy0;
   for (const i of stops) { m += dist(px, py, PX[i], PY[i]); px = PX[i]; py = PY[i]; }
-  return { start: here ? { x: sx0, y: sy0 } : null, stops, m };
+  const R = { start: here ? { x: sx0, y: sy0 } : null, stops, m };
+  if (roads) alongRoads(R, sx0, sy0);
+  return R;
 }
+// troca as retas entre as paradas pelo caminho das ruas (cada trecho calculado fica guardado)
+const legs = new Map();
+function alongRoads(R, sx0, sy0) {
+  const t0 = performance.now(), path = [], at = []; let m = 0, sec = 0, px = sx0, py = sy0, any = 0;
+  R.stops.forEach((i, k) => {
+    const x = A.PX[i], y = A.PY[i];
+    if (!k && !R.start) { path.push([x, y]); at.push(0); px = x; py = y; return; }       // sem saber onde você está, a rota começa na primeira parada
+    const key = Math.round(px) + ',' + Math.round(py) + ',' + i;
+    let L = legs.get(key);
+    if (L === undefined && performance.now() - t0 < 450) { L = roadRoute(px, py, x, y); if (legs.size > 900) legs.clear(); legs.set(key, L); }
+    if (L) { any++; m += L.m; sec += L.sec; for (const q of L.pts) path.push(q); }
+    else { const d = dist(px, py, x, y); m += d; sec += d * 1.35 / 12; if (!path.length) path.push([px, py]); path.push([x, y]); }
+    at.push(path.length - 1); px = x; py = y;
+  });
+  if (!any) return;
+  R.m = m; R.sec = sec; R.path = path; R.at = at;
+}
+const rtMin = () => (route.sec != null ? Math.max(1, Math.round(route.sec / 1.4 / 60 + route.stops.length * 0.75)) : estMin(route.m, route.stops.length));
+const ROUTE_ACTS = new Set(['wish-show', 'tempo-go', 'route-cat', 'hunt-show', 'daily-show']);
+const roadsSoon = () => Promise.race([loadRoads(), new Promise((r) => setTimeout(r, 3000))]);
 function showHunt(hu, fit) {
   const mask = new Uint8Array(A.N);
   for (const id of hu.ids) { const i = A.IDX.get(id); if (i != null) mask[i] = 1; }
   activeHunt = hu.id;
   route = computeRoute(hu);
+  if (!roads && hu.id !== 'ir') loadRoads().then((r) => { if (r && activeHunt === hu.id) { const h2 = huntById(hu.id) || hu; route = computeRoute(h2); A.requestDraw(); } });
   if (fit && !A.REDUCED) routeT0 = performance.now() + 350;   // espera o mapa começar a voar até lá
   A.setMask(mask, hu.label || 'Caçada ' + hu.nome, hu.info || '');
   if (fit) {
@@ -1705,6 +1728,8 @@ $('modeCancel').onclick = cancelTap;
 function setHere(x, y) {
   here = { x: Math.round(x), y: Math.round(y) };
   store.set('leonida:here', here);
+  const rua = A.streetAt(here.x, here.y, 80);
+  if (rua) setTimeout(() => { if (!goId) A.toast(`📍 Você está perto da ${rua}`); }, 60);        // indo a um item, o aviso da rota vale mais
   if (activeHunt === 'ir') { goCalc(); const hu = goHunt(); if (hu) showHunt(hu, false); }
   else if (activeHunt) { const hu = huntById(activeHunt); if (hu) route = computeRoute(hu); }
   A.requestDraw();
@@ -1725,6 +1750,7 @@ body.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.disabled) return;
   const act = b.dataset.act;
+  if (ROUTE_ACTS.has(act) && !roads) await roadsSoon();
   switch (act) {
     case 'linkbox-close': linkBox = ''; render(); break;
     case 'pending-clear': pending = null; pendingRaw = ''; render(); break;
@@ -1789,14 +1815,16 @@ body.addEventListener('click', async (e) => {
     case 'terr-show': terrShow(); break;
     case 'daily-show': { const hu = pseudoHunt('daily'); closeGalera(); showHunt(hu, true); break; }
     case 'daily-more': { if (dailyState().done) { daily.r = (daily.r | 0) + 1; store.set('leonida:daily', daily); } render(); break; }
-    case 'wish-show': { closeGalera(); showHunt(pseudoHunt('wish'), true); A.toast(route.stops.length ? `Rota do Quero pegar: ${fmtDist(route.m)}, ${fmt(route.stops.length)} paradas, uns ${fmtMin(estMin(route.m, route.stops.length))}` : 'Tudo da lista já foi pego!'); break; }
+    case 'wish-show': { closeGalera(); showHunt(pseudoHunt('wish'), true); A.toast(route.stops.length ? `Rota do Quero pegar: ${fmtDist(route.m)}, ${fmt(route.stops.length)} paradas, uns ${fmtMin(rtMin())}` : 'Tudo da lista já foi pego!'); break; }
     case 'wish-clean': { const n0 = wish.length; wish = wish.filter((id) => !A.found.has(id)); saveWish(); if (activeHunt === 'wish') showHunt(pseudoHunt('wish'), false); A.toast(`${fmt(n0 - wish.length)} tirados da lista`); render(); break; }
     case 'tempo-go': {
       const T = +b.dataset.m || 20, r = buildTempo(T);
       if (!r.stops.length) { A.toast(!r.any ? 'Nada faltando com os filtros de agora. Ligue mais categorias em Camadas.' : `Nada cabe em ${T} min saindo daí: o item mais perto fica a ${fmtDist(r.near)}`); break; }
       tempoHunt = { id: 'tempo', nome: T + ' minutos', T, ids: r.stops.map((i) => A.REC[i][9]) };
       closeGalera(); showHunt(tempoHunt, true);
-      A.toast(`Circuito de ${T} min: ${fmt(route.stops.length)} ${route.stops.length === 1 ? 'parada' : 'paradas'}, ${fmtDist(route.m)}, uns ${fmtMin(estMin(route.m, route.stops.length))}`);
+      // pelas ruas é mais longe que em linha reta: tira paradas do fim até caber no tempo
+      while (route.stops.length > 1 && rtMin() > T) { tempoHunt.ids = route.stops.slice(0, -1).map((i) => A.REC[i][9]); showHunt(tempoHunt, true); }
+      A.toast(`Circuito de ${T} min: ${fmt(route.stops.length)} ${route.stops.length === 1 ? 'parada' : 'paradas'}, ${fmtDist(route.m)}, uns ${fmtMin(rtMin())}`);
       break;
     }
     case 'album-more': albumN += 60; render(); break;
@@ -1838,7 +1866,7 @@ body.addEventListener('click', async (e) => {
       if (list.length > ROUTE_MAX) list = list.map((i) => [dist(sx0, sy0, A.PX[i], A.PY[i]), i]).sort((a, z) => a[0] - z[0]).slice(0, ROUTE_MAX).map((x) => x[1]);
       const hu = newHunt('Todos: ' + c.n, list.map((i) => A.REC[i][9]));
       closeGalera(); showHunt(hu, true);
-      A.toast(`Rota: ${fmtDist(route.m)}, ${fmt(route.stops.length)} paradas, uns ${fmtMin(estMin(route.m, route.stops.length))} de carro`);
+      A.toast(`Rota: ${fmtDist(route.m)}, ${fmt(route.stops.length)} paradas, uns ${fmtMin(rtMin())} de carro`);
       break;
     }
     // corrida ao vivo
@@ -2086,7 +2114,7 @@ A.addLayer({
     }
     if (!route || !route.stops.length) return;
     const pts = [];
-    if (route.path) for (const p of route.path) pts.push([A.sx(p[0]), A.sy(p[1])]);      // pelas ruas
+    if (route.path) for (const p of route.path) pts.push([A.sx(p[0]), A.sy(p[1])]);      // pelas ruas (os índices batem com route.at)
     else {
       if (route.start) pts.push([A.sx(route.start.x), A.sy(route.start.y)]);
       for (const i of route.stops) pts.push([A.sx(A.PX[i]), A.sy(A.PY[i])]);
@@ -2109,7 +2137,7 @@ A.addLayer({
         break;
       }
       A.requestDraw();
-    } else { g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); }
+    } else { let lx = 1e9, ly = 1e9; g.beginPath(); pts.forEach(([x, y], k) => { if (!k) g.moveTo(x, y); else if (k === pts.length - 1 || Math.abs(x - lx) + Math.abs(y - ly) > 1.5) g.lineTo(x, y); else return; lx = x; ly = y; }); }
     g.strokeStyle = route.path ? 'rgba(34,230,255,.3)' : 'rgba(34,230,255,.22)'; g.lineWidth = route.path ? 11 : 10; g.stroke();
     if (!route.path) g.setLineDash([10, 8]);                       // tracejado = linha reta; cheio = caminho pelas ruas
     g.strokeStyle = 'rgba(160,250,255,.95)'; g.lineWidth = route.path ? 4 : 3; g.stroke();
@@ -2127,7 +2155,7 @@ A.addLayer({
       route.stops.forEach((i, k) => {
         const x = A.sx(A.PX[i]) + 13, y = A.sy(A.PY[i]) - 15;
         if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return;
-        if (routeP < 1 && (route.path ? 1 : routeFr[k + (route.start ? 1 : 0)] ?? 0) > routeP) return;   // a linha ainda não chegou aqui
+        if (routeP < 1 && (routeFr[route.at ? route.at[k] : k + (route.start ? 1 : 0)] ?? 0) > routeP) return;   // a linha ainda não chegou aqui
         g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fillStyle = '#22e6ff'; g.fill();
         g.lineWidth = 2; g.strokeStyle = '#12061f'; g.stroke();
         g.fillStyle = '#12061f'; g.fillText(String(k + 1), x, y + 0.5);
@@ -3909,7 +3937,7 @@ let tempoHunt = null;
 let roads = null, roadsP = null;
 function loadRoads() {
   if (roads) return Promise.resolve(roads);
-  if (!roadsP) roadsP = fetch('data/ruas.json').then((r) => { if (!r.ok) throw new Error('ruas'); return r.json(); }).then(buildRoads).catch(() => { roadsP = null; return null; });
+  if (!roadsP) roadsP = A.loadRuas().then(buildRoads).catch(() => { roadsP = null; return null; });
   return roadsP;
 }
 function buildRoads(D) {
@@ -4065,7 +4093,7 @@ function wishCard() {
   let h = `<div class="gcard${on ? ' hl' : ''}"><h3>${icon('heart')}Quero pegar</h3>`;
   if (!idx.length) return h + '<p>Sua lista de desejos. Abra um pino e toque em <b>Quero pegar</b>: depois eu monto a rota só com eles.</p></div>';
   h += `<p>${miss.length ? `<b>${fmt(miss.length)}</b> ${miss.length === 1 ? 'item esperando' : 'itens esperando'}` : 'Tudo da lista já foi pego!'}${got ? ` · ${fmt(got)} já ${got === 1 ? 'pego' : 'pegos'}` : ''}.</p>`;
-  if (on && route) h += `<p>Rota: <b>${fmtDist(route.m)}</b>, ${fmt(route.stops.length)} parada${route.stops.length === 1 ? '' : 's'}, uns <b>${fmtMin(estMin(route.m, route.stops.length))}</b> de carro.</p>`;
+  if (on && route) h += `<p>Rota: <b>${fmtDist(route.m)}</b>, ${fmt(route.stops.length)} parada${route.stops.length === 1 ? '' : 's'}, uns <b>${fmtMin(rtMin())}</b> de carro.</p>`;
   h += miss.slice(0, 5).map((i) => pinRow(i)).join('');
   if (miss.length > 5) h += `<p class="gnote">E mais ${fmt(miss.length - 5)} na rota.</p>`;
   h += `<div class="acts">${on ? `<button class="act primary" data-act="hunt-next">${icon('navigation')}Próxima parada</button><button class="act" data-act="hunt-stop">${icon('x')}Parar de mostrar</button>`
@@ -4096,7 +4124,7 @@ function tempoCard() {
   const on = activeHunt === 'tempo' && tempoHunt;
   let h = `<div class="gcard${on ? ' hl' : ''}"><h3>${icon('clock')}Tenho pouco tempo</h3>
     <p>Diga quanto tempo você tem e eu monto o circuito que cabe, ${here ? 'saindo de onde você está' : 'saindo do meio do mapa na tela'}, só com o que falta e está ligado no mapa.</p>`;
-  if (on && route) h += `<p>Circuito de <b>${tempoHunt.T} min</b>: ${fmt(route.stops.length)} parada${route.stops.length === 1 ? '' : 's'}, <b>${fmtDist(route.m)}</b>, uns <b>${fmtMin(estMin(route.m, route.stops.length))}</b> de carro.</p>`;
+  if (on && route) h += `<p>Circuito de <b>${tempoHunt.T} min</b>: ${fmt(route.stops.length)} parada${route.stops.length === 1 ? '' : 's'}, <b>${fmtDist(route.m)}</b>, uns <b>${fmtMin(rtMin())}</b> de carro.</p>`;
   h += `<div class="acts tempo">${TEMPO_OPTS.map((t) => `<button class="act${on && tempoHunt.T === t ? ' primary' : ''}" data-act="tempo-go" data-m="${t}">${t} min</button>`).join('')}</div>`;
   if (on) h += `<div class="acts"><button class="act primary" data-act="hunt-next">${icon('navigation')}Próxima parada</button><button class="act" data-act="hunt-stop">${icon('x')}Parar de mostrar</button></div>`;
   else if (!here) h += `<div class="acts"><button class="act" data-act="here-set">${icon('locate-fixed')}Marcar onde estou</button></div>`;
