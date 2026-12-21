@@ -239,6 +239,13 @@ function visTiles(L) {
   for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) if (lv.set.has(tx + '_' + ty)) out.push([tx, ty]);
   return out;
 }
+// versão com os tiles juntos em pacotes (um arquivo por coluna do mapa): recorta o tile de dentro do pacote
+const packs = new Map();
+function packTile(L, tx, ty) {
+  const nm = L + '_' + tx;
+  if (!packs.has(nm)) packs.set(nm, fetch(`${TILE_DIR}/pack/${nm}.bin`).then((r) => { if (!r.ok) throw new Error('pacote'); return r.arrayBuffer(); }).catch((e) => { packs.delete(nm); throw e; }));
+  return packs.get(nm).then((buf) => { const [o, n] = TI.pack[nm][ty]; const u = URL.createObjectURL(new Blob([buf.slice(o, o + n)], { type: 'image/webp' })); setTimeout(() => URL.revokeObjectURL(u), 20000); return u; });
+}
 function getTile(L, tx, ty, load) {
   const key = L + '/' + tx + '_' + ty;
   let t = tiles.get(key);
@@ -252,7 +259,8 @@ function getTile(L, tx, ty, load) {
       if (img.decode) img.decode().then(done, done); else done();
     };
     img.onerror = () => { t.err = true; };
-    img.src = `${TILE_DIR}/${L}/${tx}_${ty}.webp`;
+    if (TI.pack) packTile(L, tx, ty).then((u) => { img.src = u; }, () => { t.err = true; });
+    else img.src = `${TILE_DIR}/${L}/${tx}_${ty}.webp`;
   }
   return t;
 }
