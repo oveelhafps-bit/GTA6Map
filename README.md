@@ -52,6 +52,8 @@ Com a galera na sala:
   Mensagem forjada é recusada e quem está na sala é avisado. Perfis de versões antigas do app aparecem até 20/01/2027.
 - **Backup**: o arquivo leva junto a chave do perfil (no celular novo você volta a ser o mesmo jogador), e o Social lembra
   de salvar quando há progresso novo sem backup.
+- **Mapa**: cidade, mata, brejo e areia com cores próprias, relevo com curvas de nível, prédios com volume, ruas nítidas de
+  perto com nome, escudos de rodovia e busca por rua. De perto, pinos no mesmo ponto se abrem em volta dele.
 - **Metas → Zerar região**: medalha para cada região 100%, com o mapa das regiões.
 - **Perfil → Tema do mapa**: Pôr do sol, Noir, Esmeralda e Dia claro, liberados com 1, 3, 5 e 8 medalhas.
 

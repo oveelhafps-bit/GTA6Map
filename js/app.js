@@ -28,7 +28,7 @@ const WORLD = { x0: -11264, y0: -9216, x1: 5120, y1: 11264 };
 const LANDBOX = { x0: -10400, y0: -8800, x1: 3900, y1: 10000 };
 const view = { cx: -3200, cy: 600, s: 0.03 };
 let MINS = 0.012;
-const MAXS = 1.6;
+const MAXS = 2.4;
 const WATER = '#0d0926';
 const TILE_DIR = 'neon';
 let TI = null;
@@ -272,6 +272,12 @@ function drawLevel(L, load) {
     ctx.drawImage(pic, l, tp, r - l, b - tp);
   }
 }
+// o nível cobre a tela inteira? (no mais fino faltam os tiles de mar aberto)
+function fullGrid(L) {
+  const lv = TI.levels[L], T = TI.tile * lv.res;
+  const nx = Math.floor((wx(W) - WORLD.x0) / T) - Math.floor((wx(0) - WORLD.x0) / T) + 1, ny = Math.floor((WORLD.y1 - wy(H)) / T) - Math.floor((WORLD.y1 - wy(0)) / T) + 1;
+  return visTiles(L).length === nx * ny;
+}
 function levelReady(L) {
   for (const [tx, ty] of visTiles(L)) {
     const t = tiles.get(L + '/' + tx + '_' + ty);
@@ -290,7 +296,7 @@ function drawTiles() {
   // Nos outros níveis, se todos os tiles da tela já carregaram, basta desenhar esse nível.
   const finest = Math.max(...Object.keys(TI.levels).map(Number));
   let Ls;
-  if (Lc !== finest && levelReady(Lc)) Ls = Lc;
+  if ((Lc !== finest || fullGrid(Lc)) && levelReady(Lc)) Ls = Lc;
   else { Ls = Math.max(0, Lc - 1); while (Ls > 0 && !levelReady(Ls)) Ls--; }
   for (let L = Ls; L <= Lc; L++) drawLevel(L, L >= Lc - 1 || L === 0);
   if (tiles.size > 34) {
@@ -369,6 +375,181 @@ function themeWater() {
   const gr = ctx.createLinearGradient(0, sy(WORLD.y1) * DPR, 0, sy(WORLD.y0) * DPR);
   gr.addColorStop(0, waterC.cols[0]); gr.addColorStop(0.5, waterC.cols[1]); gr.addColorStop(1, waterC.cols[2]);
   return gr;
+}
+
+// ---------------------------------------------------------------- ruas de perto (desenho vetorial, sempre nítido)
+// As ruas são pintadas num canvas à parte, um pouco maior que a tela. Arrastar só copia esse canvas;
+// ele é refeito quando a tela sai da margem ou quando o zoom para.
+const VIA_MIN = 0.42;
+let VIAS = null, VLAB = null, viasP = null, vlabP = null;
+const VCELL = 800;
+const VC = [            // [cor de longe (igual à do fundo), borda, asfalto, largura mínima em px]
+  ['#583652', '#7d5570', '#33253c', 1.2],
+  ['#4c2f68', '#66448a', '#2c1a45', 1.4],
+  ['#8252ad', '#9a62c8', '#351f52', 2],
+  ['#ac54ca', '#c268e6', '#3c2160', 2.6],
+  ['#ff62b2', '#ff6fb8', '#4e2056', 3.2],
+  ['#ff3074', '#ff3f7e', '#561a42', 3.6],
+];
+const hexRgb = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
+const mixHex = (a, b, t) => { const A = hexRgb(a), B = hexRgb(b); return '#' + A.map((v, k) => Math.round(v + (B[k] - v) * t).toString(16).padStart(2, '0')).join(''); };
+const tcCache = new Map(); let tcCv = null;
+function themeColor(hex) {                 // a mesma cor, vista pelo tema do mapa
+  const k = themeNow(); if (!k) return hex;
+  const f = Math.round(Math.max(0, Math.min(1, (WORLD.y1 - view.cy) / (WORLD.y1 - WORLD.y0))) * 12) / 12, key = k + hex + f;
+  let v = tcCache.get(key);
+  if (!v) {
+    if (!tcCv) { tcCv = document.createElement('canvas'); tcCv.width = tcCv.height = 1; }
+    const g = tcCv.getContext('2d', { willReadFrequently: true });
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = hex; g.fillRect(0, 0, 1, 1);
+    themeFill(g, k, 1, 1, f, f);
+    const d = g.getImageData(0, 0, 1, 1).data; v = `rgb(${d[0]},${d[1]},${d[2]})`;
+    if (tcCache.size > 400) tcCache.clear();
+    tcCache.set(key, v);
+  }
+  return v;
+}
+function loadStreetNames() {
+  if (!vlabP) vlabP = fetchJSON('data/vias.json').then((D) => { VLAB = D; requestDraw(); return D; }).catch(() => { setTimeout(() => { vlabP = null; }, 15000); return null; });
+  return vlabP;
+}
+function loadVias() {
+  if (!viasP) viasP = Promise.all([loadStreetNames(), fetchJSON('data/ruas.json')]).then(([D, R]) => { if (D) { buildVias(D, R); requestDraw(); } else throw new Error('vias'); }).catch(() => { setTimeout(() => { viasP = null; }, 15000); });
+  return viasP;
+}
+function buildVias(D, R) {
+  const n = R.n.length >> 1, X = new Float32Array(n), Y = new Float32Array(n);
+  for (let k = 0, x = 0, y = 0; k < n; k++) { x += R.n[2 * k]; y += R.n[2 * k + 1]; X[k] = x; Y[k] = y; }
+  const cells = new Map();
+  const cellAt = (x, y) => {
+    const cx = Math.floor(x / VCELL), cy = Math.floor(y / VCELL), key = cx + '_' + cy;
+    let c = cells.get(key);
+    if (!c) { c = { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, g: new Map(), rail: null }; cells.set(key, c); }
+    return c;
+  };
+  const add = (c, path, k, x, y) => { if (k) path.lineTo(x, -y); else path.moveTo(x, -y); if (x < c.x0) c.x0 = x; if (x > c.x1) c.x1 = x; if (y < c.y0) c.y0 = y; if (y > c.y1) c.y1 = y; };
+  const W = R.w;
+  for (let p = 0, last = 0, w = 0; p < W.length; w++) {
+    const cnt = W[p]; let a = last + W[p + 2];
+    const ids = [a]; for (let k = 1; k < cnt; k++) { a += W[p + 2 + k]; ids.push(a); }
+    last = a; p += 2 + cnt;
+    const m = D.c[w]; if (m & 8) continue;                 // túnel: fica debaixo da terra
+    const cl = m & 7, wd = Math.max(3, Math.min(36, Math.round((m >> 4) / 30) * 3)), mid = ids[ids.length >> 1];
+    const c = cellAt(X[mid], Y[mid]), key = cl * 100 + wd;
+    let path = c.g.get(key); if (!path) { path = new Path2D(); c.g.set(key, path); }
+    ids.forEach((i, k) => add(c, path, k, X[i], Y[i]));
+  }
+  for (const t of D.t) { const c = cellAt(t[0], t[1]); if (!c.rail) c.rail = new Path2D(); for (let k = 0; k < t.length; k += 2) add(c, c.rail, k, t[k], t[k + 1]); }
+  for (const c of cells.values()) c.g = [...c.g].map(([k, path]) => ({ cl: Math.floor(k / 100), w: k % 100, path })).sort((a, b) => a.cl - b.cl || a.w - b.w);
+  D.c = D.t = null;
+  VIAS = [...cells.values()];
+}
+let viaPic = null, viaT = 0;
+const VMARG = 150;
+function paintVias() {
+  const pt0 = performance.now();
+  const w = W + 2 * VMARG, h = H + 2 * VMARG, s = view.s;
+  if (!viaPic) viaPic = { cv: document.createElement('canvas') };
+  const V = viaPic, cw = Math.round(w * DPR), ch = Math.round(h * DPR);
+  if (V.cv.width !== cw || V.cv.height !== ch) { V.cv.width = cw; V.cv.height = ch; }
+  const g = V.cv.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
+  V.x0 = view.cx - w / 2 / s; V.y1 = view.cy + h / 2 / s; V.s = s; V.w = w; V.h = h; V.th = themeNow(); V.dpr = DPR;
+  const k = s * DPR, x1 = V.x0 + w / s, y0 = V.y1 - h / s;
+  g.setTransform(k, 0, 0, k, -V.x0 * k, V.y1 * k);
+  g.lineCap = g.lineJoin = 'round';
+  const on = VIAS.filter((c) => c.x1 > V.x0 - 20 && c.x0 < x1 + 20 && c.y1 > y0 - 20 && c.y0 < V.y1 + 20);
+  const t = Math.min(1, Math.max(0, (s - VIA_MIN) / 0.55)), mix = t * t * (3 - 2 * t);
+  for (const [lo, hi] of [[0, 3], [4, 4], [5, 5]]) {      // cada andar cobre o de baixo: via expressa passa por cima da avenida
+    for (const pass of [0, 1]) for (const c of on) for (const q of c.g) {
+      if (q.cl < lo || q.cl > hi || (!pass && q.cl < 2 && s < 0.62)) continue;
+      const st = VC[q.cl], bw = Math.max(q.w, st[3] / s), e = Math.min(1.3, 1.6 / s);
+      g.lineWidth = pass ? Math.max(bw - e, bw * 0.4) : bw + e * 0.6;
+      g.strokeStyle = themeColor(pass ? mixHex(st[0], st[2], mix * 0.92) : st[1]);
+      g.stroke(q.path);
+    }
+    if (s > 0.7) {                                        // faixa tracejada no meio da pista
+      g.globalAlpha = Math.min(1, (s - 0.7) / 0.35) * 0.75; g.lineCap = 'butt'; g.setLineDash([4, 6]);
+      for (const c of on) for (const q of c.g) if (q.cl >= Math.max(2, lo) && q.cl <= hi && q.w >= 6) { g.lineWidth = Math.max(0.45, 0.9 / s); g.strokeStyle = themeColor(q.cl >= 4 ? '#ffd0e6' : '#d9b3ff'); g.stroke(q.path); }
+      g.setLineDash([]); g.lineCap = 'round'; g.globalAlpha = 1;
+    }
+  }
+  for (const c of on) if (c.rail) {
+    g.lineWidth = 2.6; g.strokeStyle = themeColor('#2f9fb4'); g.stroke(c.rail);
+    g.lineCap = 'butt'; g.setLineDash([1.4, 3]); g.lineWidth = 1.4; g.strokeStyle = themeColor('#0f2a3c'); g.stroke(c.rail); g.setLineDash([]); g.lineCap = 'round';
+  }
+  V.ms = performance.now() - pt0; API.viaStat = [++V.n || (V.n = 1), V.ms];
+}
+function drawVias() {
+  if (view.s < VIA_MIN || !TI) { if (viaPic && view.s < VIA_MIN * 0.6) { viaPic.cv.width = viaPic.cv.height = 0; viaPic = null; } return; }
+  if (!VIAS) { if (booted) loadVias(); return; }
+  const V = viaPic, s = view.s;
+  const covers = V && V.x0 <= wx(0) + 1 && V.x0 + V.w / V.s >= wx(W) - 1 && V.y1 >= wy(0) - 1 && V.y1 - V.h / V.s <= wy(H) + 1;
+  const same = V && Math.abs(V.s / s - 1) < 0.002;
+  const now = performance.now();
+  if (!V || V.th !== themeNow() || V.dpr !== DPR || !covers || (!same && now - V.zt > 130)) { paintVias(); viaPic.zt = 1e18; }
+  else if (!same) {                                       // zoom em andamento: estica o desenho e refaz quando parar
+    if (V.lastS !== s) { V.zt = now; V.lastS = s; }
+    clearTimeout(viaT); viaT = setTimeout(requestDraw, 150);
+  }
+  const P = viaPic;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = Math.min(1, (s - VIA_MIN) / 0.08 + 0.05);
+  const k = s / P.s, near = Math.abs(k - 1) < 0.002;
+  const l = sx(P.x0) * DPR, tp = sy(P.y1) * DPR;
+  if (near) ctx.drawImage(P.cv, Math.round(l), Math.round(tp)); else ctx.drawImage(P.cv, l, tp, P.cv.width * k, P.cv.height * k);
+  ctx.globalAlpha = 1;
+}
+// nomes das ruas, deitados sobre a pista, e escudos das rodovias
+const stSpr = new Map();
+function streetSprite(txt, kind) {
+  const key = kind + txt; let sp = stSpr.get(key); if (sp) return sp;
+  const sh = kind < 4, font = sh ? '700 11px' + FAM : (kind >= 7 ? '650 12.5px' : '600 11.5px') + FAM;
+  ctx.font = font;
+  const w = Math.ceil(ctx.measureText(txt).width), cw = w + (sh ? 14 : 10), ch = 20;
+  const c = document.createElement('canvas'); c.width = Math.ceil(cw * DPR); c.height = Math.ceil(ch * DPR);
+  const g = c.getContext('2d'); g.scale(DPR, DPR); g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  if (sh) {
+    const col = ['#ff2a6d', '#22b8e6', '#2dbb8a', '#e0a92e'][kind], x = 1.5, y = 2, W2 = cw - 3, H2 = ch - 4, r = 5;
+    g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + W2, y, x + W2, y + H2, r); g.arcTo(x + W2, y + H2, x, y + H2, r); g.arcTo(x, y + H2, x, y, r); g.arcTo(x, y, x + W2, y, r); g.closePath();
+    g.fillStyle = '#160a28'; g.fill(); g.lineWidth = 1.8; g.strokeStyle = col; g.stroke(); g.fillStyle = '#fff'; g.fillText(txt, cw / 2, ch / 2 + 0.6);
+  } else {
+    g.strokeStyle = 'rgba(18,6,32,.92)'; g.lineWidth = 3.6; g.strokeText(txt, cw / 2, ch / 2 + 0.5);
+    g.fillStyle = kind >= 8 ? '#ffd6ea' : '#e9d8ff'; g.fillText(txt, cw / 2, ch / 2 + 0.5);
+  }
+  sp = { c, w, cw, ch }; stSpr.set(key, sp); return sp;
+}
+function drawStreetNames(placed, free) {
+  if (!VLAB) return;
+  const s = view.s, put = (sp, x, y, a) => {
+    if (a) { const co = Math.cos(a), si = Math.sin(a); ctx.setTransform(co * DPR, si * DPR, -si * DPR, co * DPR, x * DPR, y * DPR); ctx.drawImage(sp.c, -sp.cw / 2, -sp.ch / 2, sp.cw, sp.ch); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
+    else ctx.drawImage(sp.c, Math.round((x - sp.cw / 2) * DPR) / DPR, Math.round((y - sp.ch / 2) * DPR) / DPR, sp.cw, sp.ch);
+  };
+  if (s > 0.045) {
+    const seen = [];
+    for (const [n, X, Y, kd] of VLAB.e) {
+      const x = sx(X), y = sy(Y);
+      if (x < 0 || x > W || y < 0 || y > H) continue;
+      if (seen.some((q) => q[0] === n && Math.hypot(q[1] - x, q[2] - y) < 190)) continue;
+      const sp = streetSprite(n, kd), r = [x - sp.cw / 2, y - 9, x + sp.cw / 2, y + 9];
+      if (!free(r)) continue;
+      placed.push(r); seen.push([n, x, y]); put(sp, x, y, 0);
+    }
+  }
+  if (s < VIA_MIN) return;
+  const seen = [];
+  for (const [ni, X, Y, an, len, rk] of VLAB.l) {
+    const x = sx(X), y = sy(Y);
+    if (x < -20 || x > W + 20 || y < 20 || y > H + 20 || len * s < 62) continue;
+    if (seen.some((q) => q[0] === ni && Math.hypot(q[1] - x, q[2] - y) < 230)) continue;
+    const sp = streetSprite(VLAB.s[ni], 5 + rk);
+    if (len * s < sp.w + 6) continue;
+    const a = -an * Math.PI / 180, co = Math.cos(a), si = Math.sin(a), m = Math.max(2, Math.ceil(sp.w / 16)), bx = [];
+    let ok = true;
+    for (let k = 0; k < m && ok; k++) { const d = ((k + 0.5) / m - 0.5) * sp.w, qx = x + d * co, qy = y + d * si, r = [qx - 8, qy - 8, qx + 8, qy + 8]; if (!free(r)) ok = false; bx.push(r); }
+    if (!ok) continue;
+    placed.push(...bx); seen.push([ni, x, y]); put(sp, x, y, a);
+  }
 }
 
 // ---------------------------------------------------------------- sprites neon
@@ -537,6 +718,7 @@ function drawLabels(obst) {
       break;
     }
   }
+  drawStreetNames(placed, free);
 }
 
 // zonas de caça dos animais lendários
@@ -655,6 +837,31 @@ function putPin(i, x, y, big) {
   if (isF) ctx.drawImage(SPR.chk, fx + (big ? 6 : 4), fy - (big ? 22 : 18), 18, 18);
   hits.push([x, y, big ? 22 : 18, 0, i]);
 }
+// de perto, pinos quase no mesmo lugar se abrem em volta do ponto, com um fio até ele
+function spreadFor(s) {
+  const b = Math.floor(Math.log2(s) * 4), key = 's' + b;
+  let out = clusterCache.get(key); if (out) return out;
+  out = new Map();
+  const R = 19 / 2 ** ((b + 0.5) / 4), m = new Map(), groups = [];
+  for (let i = 0; i < N; i++) {
+    if (!VIS[i]) continue;
+    const kx = Math.floor((PX[i] - WORLD.x0) / R), ky = Math.floor((PY[i] - WORLD.y0) / R);
+    let gr = null;
+    for (let a = -1; a <= 1 && !gr; a++) for (let c = -1; c <= 1 && !gr; c++) { const L = m.get((kx + a) * 65536 + ky + c); if (L) for (const g of L) if (Math.hypot(g.x - PX[i], g.y - PY[i]) < R) { gr = g; break; } }
+    if (gr) gr.l.push(i); else { gr = { x: PX[i], y: PY[i], l: [i] }; groups.push(gr); const k = kx * 65536 + ky; if (m.has(k)) m.get(k).push(gr); else m.set(k, [gr]); }
+  }
+  for (const g of groups) {
+    const n = g.l.length; if (n < 2) continue;
+    let x = 0, y = 0; for (const i of g.l) { x += PX[i] / n; y += PY[i] / n; }
+    g.l.forEach((i, k) => {
+      const a = n <= 7 ? -Math.PI / 2 + (n === 2 ? Math.PI / 2 : 0) + k * 2 * Math.PI / n : k * 2.39996, r = n === 2 ? 14 : n <= 7 ? Math.max(17, n * 28 / (2 * Math.PI)) : 16 * Math.sqrt(k + 1);
+      out.set(i, [x, y, Math.cos(a) * r, Math.sin(a) * r]);
+    });
+  }
+  clusterCache.set(key, out);
+  return out;
+}
+const farK = () => { const t = Math.max(0, Math.min(1, (view.s - 0.03) / 0.09)); return 0.76 + 0.24 * t; };      // de longe as bolinhas encolhem e deixam ver o mapa
 const cluR = (n) => CR[n < 10 ? 0 : n < 100 ? 1 : n < 1000 ? 2 : 3];
 // o que a camada de pinos vai desenhar neste quadro, com a área ocupada na tela (os nomes desviam dela)
 function pinLayer() {
@@ -670,12 +877,13 @@ function pinLayer() {
       if (x < vx0 || x > vx1 || y < vy0 || y > vy1) continue;
       L.items.push(i);
     }
-    if (L.items.length < 120) for (const i of L.items) { const x = sx(PX[i]), y = sy(PY[i]); L.obst.push([x - PIN_R, y - PIN_R, x + PIN_R, y + PIN_R]); }
+    L.sp = spreadFor(view.s);
+    if (L.items.length < 160) for (const i of L.items) { const o = L.sp.get(i), x = o ? sx(o[0]) + o[2] : sx(PX[i]), y = o ? sy(o[1]) + o[3] : sy(PY[i]); L.obst.push([x - PIN_R, y - PIN_R, x + PIN_R, y + PIN_R]); }
   } else {
     for (const c of clustersFor(view.s)) {
       if (c.x < vx0 || c.x > vx1 || c.y < vy0 || c.y > vy1) continue;
       L.items.push(c);
-      const x = sx(c.x), y = sy(c.y), r = c.n === 1 ? PIN_R : cluR(c.n);
+      const x = sx(c.x), y = sy(c.y), r = c.n === 1 ? PIN_R : cluR(c.n) * farK();
       L.obst.push([x - r, y - r, x + r, y + r]);
     }
   }
@@ -690,16 +898,23 @@ function drawPins(now, layer) {
   popK = pt >= 0 && pt < 1 ? Math.max(0.05, easeOutBack(pt)) : 1;
   PA = prefs.heat && view.s < 0.16 ? 0.5 : 1;
   if (layer.mode === 1) {
-    for (const i of layer.items) putPin(i, sx(PX[i]), sy(PY[i]), false);
+    const sp = layer.sp;
+    if (sp.size) {
+      ctx.beginPath();
+      for (const i of layer.items) { const o = sp.get(i); if (o) { const x = sx(o[0]), y = sy(o[1]); ctx.moveTo(x, y); ctx.lineTo(x + o[2] * popK, y + o[3] * popK); } }
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(12,4,24,.75)'; ctx.stroke(); ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255,240,250,.8)'; ctx.stroke();
+    }
+    for (const i of layer.items) { const o = sp.get(i); if (o) putPin(i, sx(o[0]) + o[2] * popK, sy(o[1]) + o[3] * popK, false); else putPin(i, sx(PX[i]), sy(PY[i]), false); }
   } else {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const fk = farK(), zk = popK * fk;
     for (const c of layer.items) {
       if (c.n === 1) { if (c.i !== sel) putPin(c.i, sx(c.x), sy(c.y), false); continue; }
       const k = c.n < 10 ? 0 : c.n < 100 ? 1 : c.n < 1000 ? 2 : 3;
       const r = CR[k];
       const x = Math.round(sx(c.x) * DPR) / DPR, y = Math.round(sy(c.y) * DPR) / DPR;
       const S = (r + 10) * 2;
-      if (popK !== 1) ctx.setTransform(DPR * popK, 0, 0, DPR * popK, DPR * x * (1 - popK), DPR * y * (1 - popK));
+      if (zk !== 1) ctx.setTransform(DPR * zk, 0, 0, DPR * zk, DPR * x * (1 - zk), DPR * y * (1 - zk));
       ctx.globalAlpha = (c.f === c.n ? 0.5 : 1) * PA;
       ctx.drawImage(SPR.clu[k], x - S / 2, y - S / 2, S, S);
       let a0 = -Math.PI / 2;
@@ -715,7 +930,7 @@ function drawPins(now, layer) {
       ctx.font = `${k === 0 ? 12.5 : 13}px` + DISP;
       ctx.fillStyle = '#fff';
       ctx.fillText(c.n >= 1000 ? (c.n / 1000).toFixed(1).replace('.', ',') + 'k' : String(c.n), x, y + 0.5);
-      if (popK !== 1) ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      if (zk !== 1) ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
       hits.push([x, y, r + 4, 1, c]);
     }
   }
@@ -744,6 +959,7 @@ const LAYERS = [];
 function draw(now = performance.now()) {
   frameNo++;
   drawTiles();
+  drawVias();
   drawHeat();
   drawAreas();
   for (const ly of LAYERS) if (ly.under) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.under(ctx, now); }
@@ -1392,7 +1608,7 @@ dragClose(rank, $('rankGrab'), closeRank);
 
 // ---------------------------------------------------------------- busca
 const q = $('q'), results = $('results');
-let qTimer = 0, lastResults = [];
+let qTimer = 0, lastResults = [], lastRuas = [];
 const tagWords = (t) => TAGS.filter((g) => t & g.b).map((g) => g.w).join(' ');
 function buildSearch() {
   searchIdx = new Array(N);
@@ -1426,11 +1642,17 @@ function runSearch() {
   lastResults = res.slice(0, 60).map((r) => r[1]);
   let html = tgs.slice(0, 3).map((t) => `<button class="res cat" data-tag="${t.b}"><span class="badge" style="--c:#22e6ff">${icon(t.icon)}</span><span class="tx"><b>Mostrar só: ${esc(t.n)}</b><span>${fmt(TAGCOUNT[t.b] || 0)} no mapa</span></span></button>`).join('');
   html += cats.slice(0, 4).map((k) => `<button class="res cat" data-cat="${k}"><span class="badge" style="--c:${CATS[k].c}">${icon(CATS[k].i)}</span><span class="tx"><b>Mostrar só: ${esc(CATS[k].n)}</b><span>${fmt(CATS[k].count)} no mapa</span></span></button>`).join('');
+  const rw = words.filter((w) => !/^(rua|avenida|av|estrada|rodovia)$/.test(w));
+  lastRuas = VLAB && rw.length ? VLAB.r.filter((r) => rw.every((w) => norm(r[0]).includes(w))).sort((a, b) => (norm(b[0]).startsWith(rw[0]) - norm(a[0]).startsWith(rw[0])) || b[3] - a[3]).slice(0, words.length > rw.length ? 12 : 3) : [];
+  const ruas = lastRuas.map((r, k) => `<button class="res" data-rua="${k}"><span class="badge" style="--c:#c268e6">${icon('route')}</span><span class="tx"><b>${esc(r[0])}</b><span>${/^(I|US|SR|CR)[- ]/.test(r[0]) ? 'Rodovia' : 'Rua'} · ${r[3] >= 1000 ? (r[3] / 1000).toFixed(1).replace('.', ',') + ' km' : fmt(r[3]) + ' m'} de pista</span></span></button>`).join('');
+  const ruasFirst = lastRuas.length && (rw.length < words.length || !(res[0] && res[0][0] < 1e6));
+  if (ruasFirst) html += ruas;
   html += lastResults.map((i) => {
     const r = REC[i]; const c = CATS[PC[i]];
     const sub = [r[4] >= 0 ? STR[r[4]] : c.n, areaOf(i)].filter(Boolean).join(' · ');
     return `<button class="res" data-i="${i}"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><span class="tx"><b>${esc(STR[r[3]])}</b><span>${esc(sub)}${PF[i] & 128 ? ' · ' + doneWord(c)[0] : ''}</span></span></button>`;
   }).join('');
+  if (!ruasFirst) html += ruas;
   if (!html) html = `<div class="none">Nada encontrado para “${esc(raw)}”. Tente outra palavra, como “blindado”, “relógio” ou “Key Lento”.</div>`;
   else if (res.length > 60) html += `<div class="none">Mostrando os 60 mais perto do centro do mapa, de ${fmt(res.length)} resultados.</div>`;
   results.innerHTML = html;
@@ -1460,6 +1682,13 @@ results.addEventListener('click', (e) => {
     savePrefs(); computeVis(); renderChips();
     closeResults(); q.blur();
     toast(`${CATS[k].n}: ${fmt(CATS[k].count)} no mapa`);
+    return;
+  }
+  if (b.dataset.rua != null) {
+    const r = lastRuas[+b.dataset.rua];
+    closeResults(); q.blur(); closePin();
+    flyTo(r[1], r[2], 0.75);
+    toast('📍 ' + r[0]);
     return;
   }
   const i = +b.dataset.i;
@@ -1687,6 +1916,7 @@ async function start(hot) {
     if (want && IDX.has(want)) { const i = IDX.get(want); reveal(i); select(i, { fly: 'zoom' }); }
     if (hot && hot.q) { q.value = hot.q; $('sbox').classList.toggle('has', true); }
     API.ready = true; booted = true;
+    setTimeout(loadStreetNames, 400);
     document.dispatchEvent(new CustomEvent('leonida:ready'));
     if (!store.get('gta6map:seen2', false)) {
       setTimeout(() => { if (!document.body.classList.contains('sheet-open')) toast('Veja o ranking em “Mais procurados” e toque nos pinos'); }, 700);
@@ -1736,6 +1966,8 @@ const API = window.LEONIDA = {
   select(i, opt) { reveal(i); select(i, Object.assign({ fly: 'zoom' }, opt)); },
   refreshPin() { if (sel >= 0) select(sel, { keepScroll: true, keepPulse: true }); },
   closePin, closeOthers, syncSheetClass, setMask, clearMask, setFoundMany,
+  // onde o pino está desenhado na tela (de perto, pinos juntos se abrem em volta do ponto)
+  pinAt(i) { const o = view.s >= NOCLUSTER && i !== sel ? spreadFor(view.s).get(i) : null; return o ? [sx(o[0]) + o[2], sy(o[1]) + o[3]] : [sx(PX[i]), sy(PY[i])]; },
   fitAll() { const v = fitView(); flyTo(v.cx, v.cy, v.s, 700); },
   addLayer(ly) { LAYERS.push(ly); requestDraw(); },
   addSheet(name, el, close) { EXTRA_SHEETS.push({ name, el, close }); },

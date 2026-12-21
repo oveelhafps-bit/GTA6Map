@@ -2168,7 +2168,7 @@ A.addLayer({
       for (const id in rec) {
         const i = A.IDX.get(id);
         if (i == null || !A.VIS[i]) continue;
-        const x = A.sx(A.PX[i]) - 12, y = A.sy(A.PY[i]) - 13;
+        const pp = A.pinAt(i), x = pp[0] - 12, y = pp[1] - 13;
         if (x < -10 || x > W + 10 || y < -10 || y > H + 10) continue;
         g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fillStyle = '#22e6ff'; g.fill();
         g.lineWidth = 2; g.strokeStyle = '#12061f'; g.stroke();
