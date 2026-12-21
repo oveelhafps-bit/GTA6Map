@@ -102,7 +102,7 @@ const RAD = Math.PI / 180, S3A = 0.55, S3B = 1.0, MAXS3 = 11, PITCH = 52 * RAD;
 const D3 = { api: null, st: '', k: 0, pitch: PITCH, brg: 0, last: 0, sel: -1, flt: 0, q: 2, dirty: true, dts: [], hold: null };
 const CAM = { t: 0, cp: 1, sp: 0, cb: 1, sb: 0, f: 1, D: 1, s: 1 };
 const clamp01 = (t) => Math.max(0, Math.min(1, t)), smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
-const d3Wanted = () => prefs.d3 !== false && !!D3.api && D3.api.state !== 'none' && D3.api.state !== 'lost' && D3.api.state !== 'erro' && !prefs.heat && !API.noLabels;
+const d3Wanted = () => prefs.d3 !== false && !!D3.api && D3.api.state !== 'none' && D3.api.state !== 'lost' && D3.api.state !== 'erro' && !API.noLabels;
 const maxS = () => (D3.k > 0 || d3Wanted() ? MAXS3 : MAXS);
 function camFor(s, C, k = D3.k) {
   const t = k * smooth((s - S3A) / (S3B - S3A)), p = D3.pitch * t, b = D3.brg * smooth(t * 1.6);
@@ -988,7 +988,8 @@ function drawHeat() {
   if (!heat) return;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.save();
-  const a = Math.max(0.3, Math.min(0.9, 1.1 - view.s * 0.9));
+  const a = Math.max(0.3, Math.min(0.9, 1.1 - view.s * 0.9)) * (d3Wanted() ? 1 - smooth((view.s - 0.4) / 0.3) : 1);
+  if (a < 0.01) { ctx.restore(); return; }
   ctx.fillStyle = `rgba(8,2,20,${(0.5 * a).toFixed(3)})`;
   ctx.fillRect(0, 0, W, H);
   ctx.globalAlpha = a;
@@ -1015,6 +1016,7 @@ function toggleHeat(on) {
     for (let i = 0; i < N; i++) if (VIS[i] && !(PF[i] & 128) && CATS[PC[i]].t === 1) { const r = regionOf(i); cnt[r] = (cnt[r] || 0) + 1; }
     const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
     toast(top ? `Mapa de calor ligado. Onde mais falta: ${top[0]} (${fmt(top[1])})` : 'Mapa de calor ligado');
+    if (CAM.t || (d3Wanted() && view.s > 0.45)) flyTo(view.cx, view.cy, 0.2, 900);      // de perto o calor não aparece: afasta para mostrar
   } else toast('Mapa de calor desligado');
 }
 
@@ -2512,16 +2514,27 @@ function orbit(o) {
 // liga e desliga; de longe, o botão leva para perto, onde os prédios sobem
 function toggle3D(on) {
   prefs.d3 = on == null ? prefs.d3 === false : !!on; savePrefs(); mark3();
-  if (prefs.d3 && prefs.heat) toggleHeat(false);
   if (!prefs.d3 && bldSheet.classList.contains('open')) closeBuilding();
   toast(prefs.d3 ? 'Prédios em 3D ligados: chegue perto para ver' : 'Prédios em 3D desligados');
   requestDraw();
 }
 function mark3() { const b = $('b3d'); b.setAttribute('aria-pressed', String(prefs.d3 !== false)); b.hidden = !D3.api || D3.api.state === 'none'; }
 $('b3d').onclick = () => {
-  if (prefs.d3 !== false && view.s < 0.9 && !prefs.heat) { flyTo(view.cx, view.cy, 1.25, 900); toast('Aproxime o mapa: os prédios com loot, entrada ou missão sobem em 3D'); return; }
-  toggle3D();
+  const off = prefs.d3 === false;
+  if (off) toggle3D(true);
+  if (CAM.t < 0.3 && view.s < 0.9) near3(); else if (!off) toggle3D(false);
 };
+// de longe, o botão leva até o prédio aceso mais perto do meio da tela
+function near3() {
+  toast('Indo até o prédio aceso mais perto');
+  D3.api.load().then(() => {
+    const A = D3.api; if (!A.ready) { toast('Não deu para carregar os prédios agora. Tente de novo daqui a pouco.'); return; }
+    let b = null, bd = 1e12;
+    for (const o of A.inter) { if (!o.vis || D3.dirty) d3State(o); const d = Math.hypot(o.x - view.cx, o.y - view.cy) + (o.on ? 0 : 1e6); if (d < bd) { bd = d; b = o; } }
+    const h = { x: b.x, y: b.y, z: 0, px: W / 2, py: H * 0.52 }, q = offsetAt(h.px, h.py, camFor(1.35, {}, 1));
+    flyTo(b.x - q[0], b.y - q[1], 1.35, undefined, h);
+  });
+}
 mark3();
 $('north').onclick = () => { D3.hold = null; const g = ground(W / 2, H / 2); anim = { type: 'cam', t0: performance.now(), dur: REDUCED ? 1 : 500, p0: D3.pitch, p1: PITCH, b0: D3.brg, b1: 0, x: g[0], y: g[1], z: 0, px: W / 2, py: H / 2 }; requestDraw(); };
 $('leg3').innerHTML = TYPES3.map((t) => `<button data-f="${t[0]}" aria-pressed="false" style="--c:${TYC[t[2]]}"><i></i>${t[1]}</button>`).join('');
