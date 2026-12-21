@@ -526,6 +526,7 @@ function tabPerto() {
 }
 
 // ---------------------------------------------------------------- aba Amigos (placar e comparação)
+const nickOwner = store.get('leonida:nickOwner', {});
 function players() {
   const map = new Map();
   const g = myGarage();
@@ -533,8 +534,9 @@ function players() {
   map.set(me.id, { id: me.id, nome: myName(), cor: me.cor, e: me.emoji, f: me.frase, ch: records.length, q: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, mb: store.get('leonida:memBest', 0), cd: dailyDays.length, rz: regDone(), t: Date.now(), v: Date.now(), me: true });
   for (const f of friends) if (f.id !== me.id) map.set(f.id, Object.assign({}, f, { saved: true, w: f.t >= weekStart() ? f.w || 0 : 0, d: f.t >= dayStart() ? f.d || 0 : 0 }));
   const lp = liveData('jogadores');
+  const grace = legacyOk();
   if (lp) for (const id in lp) {
-    if (id === me.id || !okId(id, 16)) continue;
+    if (id === me.id || !okId(id, 16) || (!grace && !isKeyId(id))) continue;
     const p = lp[id] || {};
     const old = map.get(id);
     const t = +p.t || 0;
@@ -550,6 +552,18 @@ function players() {
   }
   const champs = champsList();
   for (const p of map.values()) p.camp = champs.filter((c) => c.id === p.id).length;
+  // nick repetido: o primeiro que este aparelho viu com o nick fica com ele; o outro aparece com "(2)"
+  const raw = new Map(), mine = myName().toLowerCase();
+  for (const p of map.values()) raw.set(p.id, p.nome.toLowerCase());
+  let ch = false;
+  for (const p of map.values()) {
+    if (p.id === me.id) continue;
+    const k = raw.get(p.id), own = nickOwner[k];
+    if (k === mine) { p.nome = clampStr(p.nome, 20) + ' (2)'; continue; }
+    if (own === p.id) continue;
+    if (!own || raw.get(own) !== k) { nickOwner[k] = p.id; ch = true; } else p.nome = clampStr(p.nome, 20) + ' (2)';
+  }
+  if (ch) { const ks = Object.keys(nickOwner); if (ks.length > 200) for (const k of ks.slice(0, 100)) delete nickOwner[k]; store.set('leonida:nickOwner', nickOwner); }
   return [...map.values()].sort((a, b) => b.q - a.q || b.w - a.w);
 }
 const online = (p) => p.me || (p.v && Date.now() - p.v < 150000);
@@ -580,7 +594,7 @@ const valTxt = (v) => (rankBy === 'garagem' ? `<span class="money">${fmtMoney(v)
 const gapTxt = (v) => (rankBy === 'garagem' ? fmtMoney(v) : fmt(v));
 function tabSocial() {
   if (viewProfile) { const h = profileView(viewProfile); if (h) return h; viewProfile = null; }
-  let h = '';
+  let h = backupNudge();
   if (pending && pending.k === 'p') {
     const p = pending, own = p.id === me.id;
     h += `<div class="gcard hl"><div class="phead">${ava(p.n, p.cor, false, p.e)}<div><h3 style="margin:0">${own ? 'Seu progresso de outro aparelho' : esc(p.n) + ' mandou o progresso'}</h3>${p.f && !own ? `<p style="margin:2px 0 0">“${esc(p.f)}”</p>` : ''}</div></div>
@@ -680,7 +694,7 @@ function profileView(id) {
     return `<div class="pbar"><div class="pl"><span style="color:${G.c}">${icon(G.icon)}</span><b>${esc(G.n)}</b><span>${fmt(n)} de ${fmt(tot)}</span></div><div class="pt"><i style="width:${Math.min(100, (100 * n) / tot).toFixed(1)}%;background:${G.c};box-shadow:0 0 8px ${G.c}"></i></div></div>`;
   }).join('');
   if (!p.me && p.s) h += `<div class="grp"><h3>Você e ${esc(p.nome)}</h3></div>${compareBlock(p, p.s)}`;
-  if (!p.me && p.live && p.s && !inFrame) h += `<div class="gcard adopt"><h3>É você em outro aparelho?</h3><p>Se esse perfil é seu, de um celular antigo, dá para puxar o progresso dele para cá. O perfil antigo sai da sala.</p><div class="acts"><button class="act" data-act="me-adopt" data-id="${esc(p.id)}">${icon('download')}Sou eu: puxar o progresso</button></div></div>`;
+  if (!p.me && p.live && p.s && !inFrame) h += `<div class="gcard adopt"><h3>É você em outro aparelho?</h3><p>Se esse perfil é seu, de um celular antigo, dá para puxar o progresso dele para cá. ${isKeyId(p.id) ? 'O perfil antigo continua na sala: só o aparelho dele (ou um backup) consegue tirá-lo.' : 'O perfil antigo sai da sala.'}</p><div class="acts"><button class="act" data-act="me-adopt" data-id="${esc(p.id)}">${icon('download')}Sou eu: puxar o progresso</button></div></div>`;
   if (sala && liveData('feed')) h += feedSection(p.id, 12);
   if (!p.me && p.saved) h += `<div class="acts" style="margin-top:14px"><button class="act warn" data-act="friend-del" data-id="${esc(p.id)}">${icon('trash-2')}Tirar do ranking</button></div>`;
   return h;
@@ -1074,6 +1088,71 @@ async function roomKeys(code) {
   const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info: te.encode('sala-v1-topico') }, raw, 96));
   return { code, key, base: 'lgm1/' + Array.from(bits, (b) => b.toString(16).padStart(2, '0')).join('') };
 }
+// ---------------------------------------------------------------- identidade: cada aparelho assina o que manda
+// Cada aparelho tem um par de chaves. O id do jogador é tirado da chave pública, então só quem tem a chave privada
+// consegue escrever no perfil, no placar e nos recados daquele jogador. A chave vai junto no backup.
+const isKeyId = (id) => typeof id === 'string' && /^[a-km-np-z2-9]{16}$/.test(id);          // id novo (16 letras, tirado da chave)
+const LEGACY_UNTIL = Date.UTC(2027, 0, 20);                                                    // até aqui, quem ainda está na versão antiga do app continua aparecendo
+const legacyOk = () => Date.now() < LEGACY_UNTIL;
+const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' }, ECSIG = { name: 'ECDSA', hash: 'SHA-256' };
+const ident = { priv: null, pub: '', id: '', ready: null };
+const okJwk = (j) => (j && j.kty === 'EC' && j.crv === 'P-256' && [j.d, j.x, j.y].every((x) => typeof x === 'string' && /^[A-Za-z0-9_-]{40,46}$/.test(x)) ? { kty: 'EC', crv: 'P-256', d: j.d, x: j.x, y: j.y } : null);
+async function idOfKey(raw) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));
+  let id = '';
+  for (let i = 0; i < 16; i++) id += ALPH[h[i] & 31];
+  return id;
+}
+async function initIdent() {
+  if (!(window.crypto && crypto.subtle)) return;
+  let jwk = okJwk(store.get('leonida:idk', null)), priv = null, raw = null;
+  if (jwk) {
+    try {
+      priv = await crypto.subtle.importKey('jwk', Object.assign({ ext: true }, jwk), ECDSA, false, ['sign']);
+      const x = unb64u(jwk.x), y = unb64u(jwk.y);
+      if (x.length !== 32 || y.length !== 32) throw new Error('chave');
+      raw = new Uint8Array(65); raw[0] = 4; raw.set(x, 1); raw.set(y, 33);
+    } catch (e) { priv = null; }
+  }
+  if (!priv) {
+    const kp = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
+    jwk = okJwk(await crypto.subtle.exportKey('jwk', kp.privateKey));
+    raw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+    store.set('leonida:idk', jwk);
+    priv = kp.privateKey;
+  }
+  ident.priv = priv; ident.pub = b64u(raw); ident.id = await idOfKey(raw);
+  if (!inFrame && me.id !== ident.id) {                // perfil de antes das chaves: passa a usar o id da chave, e o antigo sai da sala
+    const old = me.id;
+    me.id = ident.id;
+    store.set('leonida:me', me);
+    if (okId(old, 16)) store.set('leonida:oldId', { id: old, t: Date.now() });
+  }
+}
+const sigText = (base, path, t, v) => 'lgm-sig1\n' + base + '\n' + path + '\n' + t + '\n' + JSON.stringify(v === undefined ? null : v);
+async function signEnv(base, path, env) {
+  if (!ident.priv) return env;
+  const sg = new Uint8Array(await crypto.subtle.sign(ECSIG, ident.priv, te.encode(sigText(base, path, env.t, env.v))));
+  env.a = ident.id; env.k = ident.pub; env.s = b64u(sg);
+  return env;
+}
+// quem assinou a mensagem: o id (assinatura confere), '' (veio sem assinatura, versão antiga do app) ou null (assinatura falsa)
+const keyCache = new Map();
+async function authorOf(base, path, o) {
+  if (o.a === undefined && o.k === undefined && o.s === undefined) return '';
+  if (!isKeyId(o.a) || typeof o.k !== 'string' || o.k.length !== 87 || typeof o.s !== 'string' || o.s.length > 100) return null;
+  try {
+    let e = keyCache.get(o.k);
+    if (e === undefined) {
+      const raw = unb64u(o.k);
+      e = raw.length === 65 ? { key: await crypto.subtle.importKey('raw', raw, ECDSA, false, ['verify']), id: await idOfKey(raw) } : null;
+      if (keyCache.size > 300) keyCache.clear();
+      keyCache.set(o.k, e);
+    }
+    if (!e || e.id !== o.a) return null;
+    return (await crypto.subtle.verify(ECSIG, e.key, unb64u(o.s), te.encode(sigText(base, path, +o.t || 0, o.v)))) ? o.a : null;
+  } catch (e) { return null; }
+}
 async function seal(path, obj, key) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(path) }, key, te.encode(JSON.stringify(obj))));
@@ -1214,6 +1293,7 @@ function onLive() {
   if (liveRenderT) return;
   liveRenderT = setTimeout(() => {
     liveRenderT = 0;
+    if (namesDirty) fixNames();
     A.requestDraw();
     renderPill();
     if (sheet.classList.contains('open') && !typing() && (gtab === 'social' || gtab === 'metas' || gtab === 'desafio' || (gtab === 'jogos' && !quizBusy()) || (gtab === 'pinos' && !draft))) render();
@@ -1222,19 +1302,98 @@ function onLive() {
   }, 120);
 }
 const okPart = (s) => typeof s === 'string' && /^[a-z0-9-]{1,80}$/i.test(s);
+// em que parte do caminho fica o id do dono (só ele escreve ali)
+const OWNED = { jogadores: 1, reac: 2, cfim: 2, geoplay: 2, quizplay: 2, memplay: 2, dvoto: 2, pedidos: 2 };
+const PLAY_OF = { cfim: 'corrida', geoplay: 'geo', quizplay: 'quiz', memplay: 'mem' };
+const SIGNED_BY = { feed: 'de', recados: 'de', pinos: 'de', divisao: 'by', corrida: 'by', geo: 'by', quiz: 'by', mem: 'by' };
+const gcOld = [];      // placares de jogos antigos, para apagar depois de anunciar o jogo novo
+let forged = '';        // de quem a última mensagem recusada tentava se passar
+function mayWrite(parts, val, author, empty) {
+  const coll = parts[0], grace = legacyOk();
+  forged = '';
+  if (!empty && author === '' && !grace) return false;                        // acabou o prazo da versão antiga: só vale o que vem assinado
+  let cur = live.data;
+  for (const k of parts) cur = cur && typeof cur === 'object' ? cur[k] : undefined;
+  if (coll in OWNED) {
+    const owner = parts[OWNED[coll]];
+    if (owner === undefined) return false;
+    if (!isKeyId(owner)) return grace;                                        // dono ainda com id antigo
+    if (author === owner) return true;
+    if (val === null) {                                                       // faxina: qualquer um apaga o que já não vale (jogo antigo, reação a aviso que saiu do feed)
+      if (PLAY_OF[coll]) { const g = (liveData(PLAY_OF[coll]) || {}).cur; return !(g && g.id === parts[1]); }
+      if (coll === 'reac') return !(liveData('feed') || {})[parts[1]];
+      return false;
+    }
+    forged = owner;
+    return false;
+  }
+  const f = SIGNED_BY[coll];
+  const curWho = f && cur && typeof cur === 'object' ? cur[f] : undefined;
+  if (val === null) {
+    if (coll === 'camp') return false;
+    if ((coll === 'pinos' || coll === 'recados') && isKeyId(curWho)) return author === curWho;     // pino e recado: só o dono apaga
+    return true;                                                              // aviso antigo do feed, jogo encerrado, divisão desfeita
+  }
+  if (coll === 'camp') return cur === undefined;                              // o campeão da semana é gravado uma vez só
+  if (!f) return true;
+  const who = val && typeof val === 'object' ? val[f] : undefined;
+  if (typeof who !== 'string') return false;                                  // sem dizer de quem é, não entra
+  if (isKeyId(who)) {
+    if (author !== who) { forged = who; return false; }
+    if ((coll === 'pinos' || coll === 'recados') && isKeyId(curWho) && curWho !== who) return false;   // não dá para tomar o pino ou o recado de outro
+    return true;
+  }
+  return grace;
+}
+let forgeT = 0, healT = 0, healAt = 0, namesDirty = true;
+function refused(parts, val) {
+  if (parts[0] === 'jogadores' && parts[1] === me.id && !healT) {            // mexeram no que é nosso no servidor: mandamos de novo
+    healT = setTimeout(() => { healT = 0; healAt = Date.now(); publishMe(); }, Math.max(600, 5000 - (Date.now() - healAt)));
+  }
+  if (val === null || !forged || Date.now() - forgeT < 60000) return;
+  const lp = liveData('jogadores') || {};
+  if (forged !== me.id && !lp[forged]) return;
+  forgeT = Date.now();
+  A.toast(`⚠️ Bloqueei uma mensagem que tentava se passar por ${forged === me.id ? 'você' : clampStr(lp[forged].nome, 24) || 'um jogador'}.`);
+}
+// o nome mostrado em avisos, recados, pinos e jogos é sempre o nick do perfil de quem assinou (não o que veio escrito na mensagem)
+function fixNames() {
+  namesDirty = false;
+  const lp = liveData('jogadores') || {};
+  const taken = new Set([me.nome.toLowerCase()]);
+  for (const id in lp) if (isKeyId(id) && lp[id] && typeof lp[id].nome === 'string') taken.add(clampStr(lp[id].nome, 24).toLowerCase());
+  const fix = (o, id, f) => {
+    if (!o || typeof o !== 'object' || typeof o[f] !== 'string' || !isKeyId(id)) return;
+    const n = id === me.id ? me.nome : lp[id] ? clampStr(lp[id].nome, 24) : '';
+    if (n) { if (o[f] !== n) o[f] = n; } else if (taken.has(clampStr(o[f], 24).toLowerCase())) o[f] = clampStr(o[f], 20) + ' (?)';   // sem perfil na sala e usando o nick de outro
+  };
+  const each = (name, fn) => { const c = liveData(name); if (c) for (const k in c) fn(c[k], k); };
+  each('feed', (e) => fix(e, e && e.de, 'nome'));
+  each('recados', (r) => { if (r && typeof r === 'object') for (const k in r) fix(r[k], r[k] && r[k].de, 'nome'); });
+  each('pinos', (p0) => fix(p0, p0 && p0.de, 'deNome'));
+  each('camp', (c) => fix(c, c && c.id, 'nome'));
+  for (const name of ['divisao', 'corrida', 'geo', 'quiz', 'mem']) each(name, (g) => fix(g, g && g.by, 'nome'));
+  for (const name of ['cfim', 'geoplay', 'quizplay', 'memplay', 'pedidos']) each(name, (g) => { if (g && typeof g === 'object') for (const pid in g) fix(g[pid], pid, 'nome'); });
+}
 async function onRelayMsg(topic, payload) {
   const key = live.key, base = live.base;
   if (!key || !topic.startsWith(base + '/')) return;
   const path = topic.slice(base.length);
   const parts = path.split('/').slice(1);
   if (parts.length < 2 || parts.length > 3 || !COLLS.has(parts[0]) || !parts.slice(1).every(okPart)) return;
-  if (!payload.length) {                                // alguém apagou (pino, saída da sala, feed antigo)
+  if (!payload.length) {                                // alguém apagou (feed antigo, jogo encerrado): vem sem assinatura
+    if (!mayWrite(parts, null, '', true)) { refused(parts, null); return; }
     live.ts[path] = Date.now();
     setPath(parts, null); saveCache(); onLive();
     return;
   }
   const o = await unseal(path, payload, key);
   if (!o || key !== live.key) return;
+  const author = await authorOf(base, path, o);
+  if (key !== live.key) return;
+  if (author === null) { forged = isKeyId(o.a) ? o.a : ''; refused(parts, o.v === undefined ? null : o.v); return; }
+  if (!mayWrite(parts, o.v === undefined ? null : o.v, author, false)) { refused(parts, o.v === undefined ? null : o.v); return; }
+  namesDirty = true;
   const t = +o.t || 0;
   if ((live.ts[path] || 0) > t) return;                 // já temos uma versão mais nova
   const val = o.v === undefined ? null : o.v;
@@ -1255,7 +1414,7 @@ function onRelayState(c) {
   else if (conns.length && conns.every((c) => c.fails >= 2)) { live.status = 'err'; live.err = 'Sem conexão com a sala agora. O app tenta de novo sozinho.'; }
   else live.status = 'wait';
   // cada servidor que (re)conecta recebe de novo o que é nosso: se ele reiniciou, perdeu o que guardava
-  if (c && c.up) { publishMe(); publishAllPins(); }
+  if (c && c.up) { publishMe(); publishAllPins(); dropOldId(); }
   onLive();
 }
 let liveGen = 0;
@@ -1289,21 +1448,33 @@ function liveSend(path, val, method) {
   if (method === 'PATCH' && val && typeof val === 'object') { for (const k in val) liveSend(path + '/' + k, val[k]); return true; }
   const parts = path.split('/').slice(1);
   if (parts.length < 2 || !COLLS.has(parts[0])) return false;
-  const topic = live.base + path, key = live.key, conns = live.conns;
+  const topic = live.base + path, key = live.key, conns = live.conns, base = live.base;
   const t = Date.now();
   live.ts[path] = t;
   saveCache();
   const del = val === null || method === 'DELETE';
-  // jogador que saiu e pino apagado viram uma "lápide" retida: quem estava offline também fica sabendo
-  if (del && parts[0] !== 'jogadores' && parts[0] !== 'pinos') { for (const c of conns) c.pub(topic, new Uint8Array(0)); return true; }
-  return seal(path, { v: del ? null : val, t }, key).then((payload) => { for (const c of conns) if (!c.dead) c.pub(topic, payload); return true; });
+  return signEnv(base, path, { v: del ? null : val, t }).then((env) => seal(path, env, key)).then((payload) => {
+    for (const c of conns) if (!c.dead) c.pub(topic, payload);
+    // jogador que saiu e pino apagado ficam como "lápide" guardada: quem estava offline também fica sabendo.
+    // O resto, depois do aviso assinado, é limpo do servidor (se nada novo foi escrito ali nesse meio-tempo).
+    if (del && parts[0] !== 'jogadores' && parts[0] !== 'pinos') setTimeout(() => { if (live.key === key && live.ts[path] === t) for (const c of conns) if (!c.dead) c.pub(topic, new Uint8Array(0)); }, 1500);
+    return true;
+  });
+}
+// o perfil de antes das chaves (id antigo) sai da sala: o novo entra no lugar
+function dropOldId() {
+  const o = store.get('leonida:oldId', null);
+  if (!o || !okId(o.id, 16) || o.id === me.id || Date.now() - (+o.t || 0) > 14 * 864e5) return;
+  setPath(['jogadores', o.id], null);
+  liveSend('/jogadores/' + o.id, null);
 }
 const myRecord = (away) => {
   const g = myGarage(), sk = myStreak(), ms = misState();
   return { nome: myName(), cor: me.cor, e: me.emoji || '', f: me.frase || '', ch: records.length, n: myCount(), w: weekCount(), d: dayCount(), gar: [g.n, g.val], rw: raceWins, stk: [sk.cur, sk.best], mw: [ms.wk, ms.b], mwn: missWeeks, gb: store.get('leonida:geoBest', 0), qz: quizPerfect, mb: store.get('leonida:memBest', 0), cd: dailyDays.length, rz: regDone(), s: ORDER ? packSet([...A.found]) : '', t: Date.now(), v: away ? 0 : Date.now() };
 };
+let gone = false;      // este perfil acabou de sair da sala (um backup de outro perfil vai entrar no lugar): não se anuncia de novo
 function publishMe(away) {
-  if (!sala || !live.key || !me.nome) return;
+  if (!sala || !live.key || !me.nome || gone) return;
   const r = myRecord(away);
   setPath(['jogadores', me.id], r);
   liveSend('/jogadores/' + me.id, r);
@@ -1489,7 +1660,8 @@ function tabPerfil() {
     <div class="fld"><label>Sua cor</label>${colorChoices(me.cor, 'me-cor')}</div>
     <div class="fld"><label for="gFrase">Frase do perfil</label><input id="gFrase" maxlength="60" value="${esc(me.frase)}" placeholder="Ex.: caçando todos os blindados"></div>
     <div class="fld"><label for="gGalera">Nome da galera</label><input id="gGalera" maxlength="30" value="${esc(me.galera)}" placeholder="Ex.: Os de Vice"></div>
-    <p class="gnote">Nick, avatar, cor e frase aparecem no ranking, no seu perfil, nos pinos e nos recados.</p></div>
+    <p class="gnote">Nick, avatar, cor e frase aparecem no ranking, no seu perfil, nos pinos e nos recados.</p>
+    ${ident.id && !inFrame ? `<p class="gnote lockn">${icon('lock')} Perfil protegido: tudo o que você manda para a sala sai assinado por este aparelho. Ninguém consegue mudar seu nick ou seu placar, nem escrever no seu nome.</p>` : ''}</div>
     ${themeCard()}${garageCard()}${statsCard()}${backupCard()}
     <p class="gnote">Tudo fica salvo só neste aparelho. Só vai para os amigos o que você mandar por link ou pelo ao vivo.</p>`;
 }
@@ -1502,14 +1674,15 @@ function applyGalera() {
 applyGalera();
 body.addEventListener('input', (e) => {
   const t = e.target;
-  if (t.id === 'gNome') { const v = clampStr(t.value, 24); if (nickOk(v) || inFrame) { me.nome = v; saveMe(); publishMeSoon(); } }
+  if (t.id === 'gNome') { const v = clampStr(t.value, 24); if ((nickOk(v) && !nickTaken(v)) || inFrame) { me.nome = v; saveMe(); publishMeSoon(); namesDirty = true; } }
   if (t.id === 'gFrase') { me.frase = clampStr(t.value, 60); saveMe(); publishMeSoon(); }
   if (t.id === 'gGalera') { me.galera = clampStr(t.value, 30); saveMe(); applyGalera(); $('galSub').textContent = me.galera ? `Galera ${me.galera}` : 'Ranking, conquistas e rolês da galera'; }
 });
 
 body.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.id === 'gNome' && !inFrame && !nickOk(t.value)) { t.value = me.nome; A.toast('O nick precisa de pelo menos 2 letras. Mantive o anterior.'); }
+  if (t.id === 'gNome' && !inFrame && nickTaken(t.value)) { t.value = me.nome; A.toast('Já tem alguém com esse nick na sala. Mantive o seu.'); }
+  else if (t.id === 'gNome' && !inFrame && !nickOk(t.value)) { t.value = me.nome; A.toast('O nick precisa de pelo menos 2 letras. Mantive o anterior.'); }
 });
 
 // ---------------------------------------------------------------- toque no mapa (posição, pino novo)
@@ -1630,6 +1803,7 @@ body.addEventListener('click', async (e) => {
     case 'card-me': shareCard('me'); break;
     case 'card-podio': shareCard('podio'); break;
     case 'backup-save': await saveBackup(); break;
+    case 'bk-later': store.set('leonida:bkSnooze', Date.now() + 3 * 864e5); render(); break;
     case 'backup-load': { const f = $('gRestore'); if (f) { f.value = ''; f.click(); } break; }
     case 'restore-ok': { const bk = restorePending; restorePending = null; if (bk) await applyBackup(bk); break; }
     case 'restore-no': restorePending = null; render(); break;
@@ -1643,7 +1817,7 @@ body.addEventListener('click', async (e) => {
       if (!me.emoji && p.e) me.emoji = okEmoji(p.e);
       me.cor = okColor(p.cor);
       saveMe();
-      setPath(['jogadores', p.id], null); liveSend('/jogadores/' + p.id, null);
+      if (!isKeyId(p.id)) { setPath(['jogadores', p.id], null); liveSend('/jogadores/' + p.id, null); }
       publishMeSoon();
       viewProfile = null;
       A.toast(`Pronto! ${fmt(ids.length)} itens de ${p.nome} agora estão no seu progresso.`);
@@ -2248,10 +2422,11 @@ function raceStart() {
   const r = { id: rid(8), ids: pick.map((i) => A.REC[i][9]), t0: Date.now(), by: me.id, nome: myName(), cor: me.cor, e: me.emoji || '' };
   // placares de corridas antigas saem da sala
   const fim = liveData('cfim');
-  if (fim) for (const rk of Object.keys(fim)) { if (okPart(rk) && fim[rk] && typeof fim[rk] === 'object') for (const pid in fim[rk]) if (okPart(pid)) liveSend('/cfim/' + rk + '/' + pid, null); delete fim[rk]; }
+  if (fim) for (const rk of Object.keys(fim)) { if (okPart(rk) && fim[rk] && typeof fim[rk] === 'object') for (const pid in fim[rk]) if (okPart(pid)) gcOld.push('/cfim/' + rk + '/' + pid); delete fim[rk]; }
   raceSeen = r.id; store.set('leonida:raceSeen', r.id);
   raceDone = null; store.set('leonida:raceDone', null);
   setPath(['corrida', 'cur'], r); liveSend('/corrida/cur', r);
+  for (const pth of gcOld.splice(0)) liveSend(pth, null);      // primeiro o jogo novo, depois a faxina do antigo (os outros só aceitam apagar placar de jogo que já acabou)
   publishRaceScore(r);
   pushFeed({ y: 'r', n: r.ids.length });
   A.toast(`🏁 Valendo! ${r.ids.length} itens: quem pegar todos primeiro ganha`);
@@ -2751,9 +2926,10 @@ function geoStart() {
   for (const i of cands) { if (pick.length >= GEO_N) break; if (!pick.includes(i)) pick.push(i); }
   const g = { id: rid(8), ids: pick.map((i) => A.REC[i][9]), t0: Date.now(), by: me.id, nome: myName(), cor: me.cor, e: me.emoji || '' };
   const old = liveData('geoplay');
-  if (old) for (const gk of Object.keys(old)) { if (okPart(gk) && old[gk] && typeof old[gk] === 'object') for (const pid in old[gk]) if (okPart(pid)) liveSend('/geoplay/' + gk + '/' + pid, null); delete old[gk]; }
+  if (old) for (const gk of Object.keys(old)) { if (okPart(gk) && old[gk] && typeof old[gk] === 'object') for (const pid in old[gk]) if (okPart(pid)) gcOld.push('/geoplay/' + gk + '/' + pid); delete old[gk]; }
   geoSeen = g.id; store.set('leonida:geoSeen', g.id);
   setPath(['geo', 'cur'], g); liveSend('/geo/cur', g);
+  for (const pth of gcOld.splice(0)) liveSend(pth, null);      // primeiro o jogo novo, depois a faxina do antigo (os outros só aceitam apagar placar de jogo que já acabou)
   geoMine = { id: g.id, pts: [], d: [], hint: -1 }; store.set('leonida:geoMine', geoMine);
   publishGeo(g);
   pushFeed({ y: 'g' });
@@ -3017,9 +3193,10 @@ function quizStart() {
   if (qs.length < 5) { A.toast('Não deu para montar o quiz agora'); return; }
   const z = { id: rid(8), q: qs, t0: Date.now(), by: me.id, nome: myName(), cor: me.cor, e: me.emoji || '' };
   const old = liveData('quizplay');
-  if (old) for (const zk of Object.keys(old)) { if (okPart(zk) && old[zk] && typeof old[zk] === 'object') for (const pid in old[zk]) if (okPart(pid)) liveSend('/quizplay/' + zk + '/' + pid, null); delete old[zk]; }
+  if (old) for (const zk of Object.keys(old)) { if (okPart(zk) && old[zk] && typeof old[zk] === 'object') for (const pid in old[zk]) if (okPart(pid)) gcOld.push('/quizplay/' + zk + '/' + pid); delete old[zk]; }
   quizSeen = z.id; store.set('leonida:quizSeen', z.id);
   setPath(['quiz', 'cur'], z); liveSend('/quiz/cur', z);
+  for (const pth of gcOld.splice(0)) liveSend(pth, null);      // primeiro o jogo novo, depois a faxina do antigo (os outros só aceitam apagar placar de jogo que já acabou)
   quizMine = { id: z.id, ans: [], ok: [], pts: [], t: 0 }; store.set('leonida:quizMine', quizMine);
   quizFb = null;
   publishQuiz(z);
@@ -3160,9 +3337,10 @@ function memStart() {
   if (pick.length < MEM_N) { A.toast('Não tem foto suficiente com os filtros atuais'); return; }
   const g = { id: rid(8), ids: pick.map((i) => A.REC[i][9]), t0: Date.now(), by: me.id, nome: myName(), cor: me.cor, e: me.emoji || '' };
   const old = liveData('memplay');
-  if (old) for (const gk of Object.keys(old)) { if (okPart(gk) && old[gk] && typeof old[gk] === 'object') for (const pid in old[gk]) if (okPart(pid)) liveSend('/memplay/' + gk + '/' + pid, null); delete old[gk]; }
+  if (old) for (const gk of Object.keys(old)) { if (okPart(gk) && old[gk] && typeof old[gk] === 'object') for (const pid in old[gk]) if (okPart(pid)) gcOld.push('/memplay/' + gk + '/' + pid); delete old[gk]; }
   memSeen = g.id; store.set('leonida:memSeen', g.id);
   setPath(['mem', 'cur'], g); liveSend('/mem/cur', g);
+  for (const pth of gcOld.splice(0)) liveSend(pth, null);      // primeiro o jogo novo, depois a faxina do antigo (os outros só aceitam apagar placar de jogo que já acabou)
   memMine = { id: g.id, got: [], mv: 0, t: 0, ms: 0 }; store.set('leonida:memMine', memMine);
   memOpen = []; clearTimeout(memTimer);
   publishMem(g);
@@ -3539,7 +3717,32 @@ function backupData() {
     me, sala, friends, hunts, huntCur, mypins: myPins, fpins: fPins, records, badges: [...myBadges], log: actlog,
     raceWins, missWeeks, quizPerfect, here, geoBest: store.get('leonida:geoBest', 0), memBest: store.get('leonida:memBest', 0),
     wish, dailyDays, theme: store.get('leonida:theme', ''),
+    idk: store.get('leonida:idk', null),                  // a chave que prova que o perfil é seu: com ela o perfil volta igual no celular novo
   };
+}
+// ---- lembrete de backup: progresso novo sem backup é progresso que pode sumir
+const BK_MIN = 15;
+function bkState() {
+  const n = myCount(), last = store.get('leonida:lastBackup', 0);
+  let at = store.get('leonida:bkCount', null);
+  if (at === null && last) { at = n; store.set('leonida:bkCount', n); }       // backup de antes deste lembrete: conta a partir de agora
+  const since = Math.max(0, n - (at || 0));
+  const due = !inFrame && n >= BK_MIN && (since >= 25 || (since >= 1 && Date.now() - last > 14 * 864e5));
+  return { n, last, since, due, snoozed: Date.now() < store.get('leonida:bkSnooze', 0) };
+}
+const bkDone = () => { store.set('leonida:lastBackup', Date.now()); store.set('leonida:bkCount', myCount()); store.set('leonida:bkSnooze', 0); };
+function backupNudge() {
+  const b = bkState();
+  if (!b.due || b.snoozed) return '';
+  return `<div class="gcard bknudge"><h3>${icon('life-buoy')}${b.last ? fmt(b.since) + (b.since === 1 ? ' item novo' : ' itens novos') + ' sem backup' : fmt(b.n) + ' itens e nenhum backup'}</h3>
+    <p>Seu progresso fica só neste aparelho. Se ele quebrar, for trocado ou o navegador limpar os dados, some tudo. O backup leva uns 10 segundos${b.last ? ' (o último foi ' + ago(b.last) + ')' : ''}.</p>
+    <div class="acts"><button class="act primary" data-act="backup-save">${icon('download')}Salvar backup agora</button><button class="act" data-act="bk-later">Lembrar depois</button></div></div>`;
+}
+function backupToast() {
+  const b = bkState();
+  if (!b.due || b.snoozed || Date.now() - store.get('leonida:bkTold', 0) < 3 * 864e5 || (b.last ? b.since < 50 : b.n < 30)) return;
+  store.set('leonida:bkTold', Date.now());
+  A.toast(b.last ? `🛟 ${fmt(b.since)} itens novos sem backup. Abra Social para salvar.` : `🛟 ${fmt(b.n)} itens marcados e nenhum backup. Abra Social para salvar.`);
 }
 async function saveBackup() {
   const d = new Date();
@@ -3550,7 +3753,7 @@ async function saveBackup() {
   if (file && !inFrame && navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: 'Backup do mapa de GTA 6' });
-      store.set('leonida:lastBackup', Date.now());
+      bkDone();
       A.toast('Backup pronto. Guarde o arquivo, por exemplo no app Arquivos.');
       render(); return;
     } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -3559,8 +3762,8 @@ async function saveBackup() {
   const a = document.createElement('a'); a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  store.set('leonida:lastBackup', Date.now());
-  A.toast('Backup baixado'); render();
+  bkDone();
+  A.toast('Backup baixado. Guarde o arquivo fora deste aparelho também.'); render();
 }
 function readBackup(file) {
   if (!file || file.size > 8e6) { A.toast('Esse arquivo não é um backup do mapa.'); return; }
@@ -3584,9 +3787,16 @@ async function applyBackup(b) {
   const gar = new Set(store.get('leonida:garage', []).filter(okS));
   if (Array.isArray(b.garage)) for (const id of b.garage) if (okS(id)) gar.add(id);
   store.set('gta6map:found', [...fnd]); store.set('leonida:foundAt', fa); store.set('leonida:garage', [...gar]);
-  const newId = b.me && okId(b.me.id, 16) ? b.me.id : null;
+  const bkId = b.me && okId(b.me.id, 16) ? b.me.id : null;
+  const bk = okJwk(b.idk), curK = okJwk(store.get('leonida:idk', null));
+  const other = !!(bk && !(curK && curK.x === bk.x && curK.y === bk.y));          // o backup é de outra identidade (outro aparelho)
   // o perfil deste aparelho sai da sala (o do backup volta no lugar dele)
-  if (newId && newId !== me.id && live.key && live.conns.some((c) => c.up)) { await liveSend('/jogadores/' + me.id, null); await sleep(300); }
+  if (other) gone = true;
+  if (other && live.key && live.conns.some((c) => c.up)) { await liveSend('/jogadores/' + me.id, null); await sleep(300); }
+  if (bk) store.set('leonida:idk', bk);
+  // backup de antes das chaves: o perfil continua com a chave deste aparelho, e o perfil antigo (sem chave) sai da sala ao reabrir
+  else if (bkId && bkId !== me.id && !isKeyId(bkId)) store.set('leonida:oldId', { id: bkId, t: Date.now() });
+  const newId = bkId ? (bk ? bkId : me.id) : null;
   if (newId) store.set('leonida:me', { id: newId, nome: clampStr(b.me.nome, 24), cor: okColor(b.me.cor), galera: clampStr(b.me.galera, 30), emoji: okEmoji(b.me.emoji), frase: clampStr(b.me.frase, 60) });
   if (b.sala && okCode(b.sala.code)) store.set('leonida:sala', { code: b.sala.code, g: clampStr(b.sala.g, 30), auto: 0 });
   const merge = (arr, cur, max) => { const m = new Map(cur.map((x) => [x.id, x])); for (const x of Array.isArray(arr) ? arr : []) if (x && okId(x.id, 24) && !m.has(x.id)) m.set(x.id, x); return [...m.values()].slice(0, max); };
@@ -3610,6 +3820,7 @@ async function applyBackup(b) {
   A.toast('Backup restaurado! Abrindo de novo…');
   setTimeout(() => location.reload(), 900);
 }
+const iosTab = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
 function backupCard() {
   const last = store.get('leonida:lastBackup', 0);
   let h = `<div class="gcard" id="bkCard"><h3>${icon('smartphone')}Trocar de celular sem perder nada</h3>`;
@@ -3623,6 +3834,7 @@ function backupCard() {
     <p><b>2.</b> No celular novo, abra o mapa e toque em <b>Restaurar backup</b>.</p>
     <div class="acts"><button class="act primary" data-act="backup-save">${icon('download')}Salvar backup</button><button class="act" data-act="backup-load">${icon('upload')}Restaurar backup</button><button class="act" data-act="share-progress">${icon('link')}Mandar por link</button></div>
     <input type="file" id="gRestore" accept=".json,application/json" hidden>
+    <p class="gnote">${icon('lock')} O backup leva junto a chave do seu perfil: no celular novo você volta a ser o mesmo jogador no ranking. Não mande o arquivo para outras pessoas.${iosTab() ? ' No iPhone, instale o app na Tela de Início (Compartilhar › Adicionar à Tela de Início): o Safari apaga os dados de sites que ficam 7 dias sem abrir.' : ''}</p>
     <p class="gnote">${last ? 'Último backup: ' + ago(last) + '.' : 'Você ainda não salvou nenhum backup.'} Sem o arquivo também dá: no celular novo, entre na sala da galera, abra o seu perfil antigo no ranking e toque em “Sou eu”.</p></div>`;
 }
 body.addEventListener('change', (e) => {
@@ -4310,6 +4522,11 @@ setInterval(renderPill, 60000);
 // ---------------------------------------------------------------- primeira vez: escolher o nick
 // Sem nick ninguém aparece no ranking: quem abre o app pela primeira vez (ou ainda não tem nick) escolhe um antes de usar.
 const nickOk = (v) => clampStr(v, 24).length >= 2;
+function nickTaken(v) {
+  const k = clampStr(v, 24).toLowerCase(), lp = liveData('jogadores');
+  if (lp) for (const id in lp) if (id !== me.id && lp[id] && clampStr(lp[id].nome, 24).toLowerCase() === k) return true;
+  return false;
+}
 let nickDlg = null, nickHeld = [];
 function nickRoomLine() {
   if (!nickDlg) return;
@@ -4361,10 +4578,7 @@ function askNick() {
     e.preventDefault();
     const v = clampStr(inp.value, 24);
     if (!nickOk(v)) { say('O nick precisa de pelo menos 2 letras.'); inp.focus(); return; }
-    const lp = liveData('jogadores');
-    if (lp) for (const id in lp) {
-      if (id !== me.id && lp[id] && clampStr(lp[id].nome, 24).toLowerCase() === v.toLowerCase()) { say('Já tem alguém com esse nick na sala. Escolha outro.'); inp.focus(); return; }
-    }
+    if (nickTaken(v)) { say('Já tem alguém com esse nick na sala. Escolha outro.'); inp.focus(); return; }
     let inv = null;
     const raw = code.value.trim(), inRoom = !!(sala && !sala.auto);
     if (raw && !inRoom) {
@@ -4393,6 +4607,7 @@ function boot() {
   garPrev = new Set(A.garage);
   checkBadges(false);
   setTimeout(() => { checkMissions(false); streakNudge(); }, 3000);
+  setTimeout(backupToast, 9000);
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* sem suporte */ }
   setTimeout(weekTick, 12000);
   setInterval(weekTick, 60000);
@@ -4403,5 +4618,7 @@ function boot() {
   askNick();
   A.requestDraw();
 }
-if (A.ready) boot(); else document.addEventListener('leonida:ready', boot, { once: true });
+ident.ready = initIdent().catch(() => {});
+const start = () => ident.ready.then(boot);
+if (A.ready) start(); else document.addEventListener('leonida:ready', start, { once: true });
 })();

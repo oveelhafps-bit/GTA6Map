@@ -47,6 +47,11 @@ Com a galera na sala:
   (usa a malha de estradas do gtageolib e respeita a mão das ruas). A mira atualiza onde você está.
 - **Primeira vez**: quem abre o app escolhe um nick antes de usar. Sem nick ninguém aparece no ranking, e a mesma tela
   aceita o link ou o código da sala da galera. Nick repetido na mesma sala é recusado.
+- **Perfil protegido**: cada aparelho tem um par de chaves (ECDSA P-256) e assina tudo o que manda para a sala. O id do
+  jogador é tirado da chave pública, então ninguém da sala muda o nick ou o placar de outro, nem escreve no nome dele.
+  Mensagem forjada é recusada e quem está na sala é avisado. Perfis de versões antigas do app aparecem até 20/01/2027.
+- **Backup**: o arquivo leva junto a chave do perfil (no celular novo você volta a ser o mesmo jogador), e o Social lembra
+  de salvar quando há progresso novo sem backup.
 - **Metas → Zerar região**: medalha para cada região 100%, com o mapa das regiões.
 - **Perfil → Tema do mapa**: Pôr do sol, Noir, Esmeralda e Dia claro, liberados com 1, 3, 5 e 8 medalhas.
 
