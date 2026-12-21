@@ -1285,6 +1285,9 @@ function loadCache() {
   live.data = c && c.d && typeof c.d === 'object' ? c.d : {};
   live.ts = c && c.ts && typeof c.ts === 'object' ? c.ts : {};
   live.code = sala ? sala.code : '';
+  // o nosso perfil de antes das chaves não aparece mais para nós mesmos (na sala ele sai quando conectar)
+  const o = store.get('leonida:oldId', null);
+  if (o && okId(o.id, 16) && o.id !== me.id && live.data.jogadores && live.data.jogadores[o.id]) delete live.data.jogadores[o.id];
 }
 window.addEventListener('pagehide', flushCache);
 let liveRenderT = 0;
