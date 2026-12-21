@@ -22,6 +22,22 @@ Alterações: renderização própria em estilo neon noturno (cores, brilho da c
 sombreamento do relevo, luzes da cidade).
 A malha de ruas das rotas (data/ruas.json e data/vias.json, usada no "Ir até lá") é um resumo do routes.json dos mesmos geodados:
 nós, ligações, limite de velocidade e mão de cada rua.
+Os contornos dos prédios desenhados nos tiles vêm do OpenGTAMap (veja abaixo).
+
+Prédios em 3D (data/predios.json)
+---------------------------------
+O arquivo data/predios.json é um banco de dados derivado, oferecido sob a Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+Contornos: "© OpenGTAMap contributors", ODbL 1.0 — https://github.com/mKenfenheuer/opengtamap-db
+  (o OpenGTAMap lê os contornos do mapa do gtadb.org: "GTA VI Map Tiles (CC BY 4.0) — https://map.gtadb.org")
+Alturas dos prédios reais que inspiraram o jogo: "Building heights of real-world counterparts © OpenStreetMap
+  contributors, ODbL", reunidas pelo Leonida Atlas — https://github.com/phall1/leonida-atlas
+Alturas medidas no jogo: "Landmark heights triangulated by gtamaplib (Robert Luxemburg)" — https://github.com/rolux/gtamaplib
+Quais lugares têm entrada: gtadb.org (CC BY 4.0).
+Posição e altura exatas de parte dos itens (também em data/locais.json): "Location data from GTAVIMap
+  (jeanropke.github.io/GTAVIMap)".
+Alterações feitas aqui: contornos regularizados, altura estimada onde não há medida, torres separadas da base e a lista
+do que fica dentro de cada prédio. Janelas, telhados, fachadas e luzes são desenho deste app; nenhum modelo 3D do jogo é usado.
 
 Missões e melhorias permanentes
 -------------------------------

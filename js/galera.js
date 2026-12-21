@@ -118,9 +118,7 @@ function fitTo(xs, ys) {
   if (!xs.length) return;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let k = 0; k < xs.length; k++) { x0 = Math.min(x0, xs[k]); x1 = Math.max(x1, xs[k]); y0 = Math.min(y0, ys[k]); y1 = Math.max(y1, ys[k]); }
-  const top = A.topInset(), bottom = 90;
-  const s = Math.min((A.W - 60) / Math.max(200, x1 - x0), (A.H - top - bottom) / Math.max(200, y1 - y0), 0.9);
-  A.flyTo((x0 + x1) / 2, (y0 + y1) / 2 + ((top - bottom) / 2) / s, s);
+  A.fitBox(x0, y0, x1, y1);
 }
 const thumb = (i, done) => {
   const c = catOf(i), sh = A.shotUrl(i);
@@ -881,9 +879,7 @@ function showHunt(hu, fit) {
     if (route.path) for (const p of route.path) { xs.push(p[0]); ys.push(p[1]); }      // a rota pelas ruas pode dar a volta por fora
     if (xs.length) {
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-      const top = A.topInset(), bottom = 90;
-      const s = Math.min((A.W - 60) / Math.max(200, x1 - x0), (A.H - top - bottom) / Math.max(200, y1 - y0), 0.9);
-      A.flyTo((x0 + x1) / 2, (y0 + y1) / 2 + ((top - bottom) / 2) / s, s);
+      A.fitBox(x0, y0, x1, y1);
     }
   }
   A.requestDraw();
@@ -2102,50 +2098,38 @@ A.addLayer({
   under(g, now) {
     if (lucro) {
       const pts = [];
-      if (here) pts.push([A.sx(here.x), A.sy(here.y)]);
-      pts.push([A.sx(A.PX[lucro.car]), A.sy(A.PY[lucro.car])], [A.sx(A.PX[lucro.buyer]), A.sy(A.PY[lucro.buyer])]);
+      if (here) pts.push([here.x, here.y]);
+      pts.push([A.PX[lucro.car], A.PY[lucro.car]], [A.PX[lucro.buyer], A.PY[lucro.buyer]]);
       g.lineJoin = 'round'; g.lineCap = 'round';
-      g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
+      A.trace(g, pts);
       g.strokeStyle = 'rgba(255,210,63,.22)'; g.lineWidth = 11; g.stroke();
       g.setLineDash([12, 8]); g.strokeStyle = '#ffd23f'; g.lineWidth = 3; g.stroke(); g.setLineDash([]);
-      const [bx, by] = pts[pts.length - 1];
+      const [bx, by] = A.pt(...pts[pts.length - 1]);
       g.font = '12px Righteous, Archivo, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
       g.lineWidth = 4; g.strokeStyle = 'rgba(16,5,30,.9)'; g.strokeText('💰 vende aqui', bx, by + 20); g.fillStyle = '#ffd23f'; g.fillText('💰 vende aqui', bx, by + 20);
     }
     if (!route || !route.stops.length) return;
-    const pts = [];
-    if (route.path) for (const p of route.path) pts.push([A.sx(p[0]), A.sy(p[1])]);      // pelas ruas (os índices batem com route.at)
-    else {
-      if (route.start) pts.push([A.sx(route.start.x), A.sy(route.start.y)]);
-      for (const i of route.stops) pts.push([A.sx(A.PX[i]), A.sy(A.PY[i])]);
+    if (route.tr !== route.stops.length || !route.W) {                      // pontos da linha e a distância acumulada em cada um (os índices batem com route.at)
+      const P = route.path || [...(route.start ? [[route.start.x, route.start.y]] : []), ...route.stops.map((i) => [A.PX[i], A.PY[i]])], len = [0];
+      for (let k = 1; k < P.length; k++) len.push(len[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
+      route.W = P; route.len = len; route.tr = route.stops.length;
     }
-    if (pts.length < 2) { routeP = 1; return; }
+    const P = route.W, len = route.len, total = len[len.length - 1] || 1;
+    if (P.length < 2) { routeP = 1; return; }
     g.lineJoin = 'round'; g.lineCap = 'round';
     // a linha se desenha do começo ao fim, e cada número aparece quando ela chega na parada
-    const dur = Math.min(1500, 500 + pts.length * 45), tt = (now - routeT0) / dur;
+    const dur = Math.min(1500, 500 + P.length * 45), tt = (now - routeT0) / dur;
     routeP = tt >= 1 ? 1 : tt <= 0 ? 0 : 1 - (1 - tt) ** 3;
-    if (routeP < 1) {
-      const len = [0];
-      for (let k = 1; k < pts.length; k++) len.push(len[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
-      const total = len[len.length - 1] || 1, upto = total * routeP;
-      routeFr = len.map((l) => l / total);
-      g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
-      for (let k = 1; k < pts.length; k++) {
-        if (len[k] <= upto) { g.lineTo(pts[k][0], pts[k][1]); continue; }
-        const u = (upto - len[k - 1]) / Math.max(1e-6, len[k] - len[k - 1]);
-        g.lineTo(pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * u, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * u);
-        break;
-      }
-      A.requestDraw();
-    } else { let lx = 1e9, ly = 1e9; g.beginPath(); pts.forEach(([x, y], k) => { if (!k) g.moveTo(x, y); else if (k === pts.length - 1 || Math.abs(x - lx) + Math.abs(y - ly) > 1.5) g.lineTo(x, y); else return; lx = x; ly = y; }); }
+    if (routeP < 1) { routeFr = len.map((l) => l / total); A.trace(g, P, len, total * routeP); A.requestDraw(); }
+    else A.trace(g, P);
     g.strokeStyle = route.path ? 'rgba(34,230,255,.3)' : 'rgba(34,230,255,.22)'; g.lineWidth = route.path ? 11 : 10; g.stroke();
     if (!route.path) g.setLineDash([10, 8]);                       // tracejado = linha reta; cheio = caminho pelas ruas
     g.strokeStyle = 'rgba(160,250,255,.95)'; g.lineWidth = route.path ? 4 : 3; g.stroke();
     g.setLineDash([]);
   },
   obstacles(obst) {
-    for (const p of allPins()) { const x = A.sx(p.x), y = A.sy(p.y); if (x > -40 && x < A.W + 40 && y > -40 && y < A.H + 40) obst.push([x - 14, y - 40, x + 14, y + 2]); }
-    if (here) { const x = A.sx(here.x), y = A.sy(here.y); obst.push([x - 16, y - 30, x + 16, y + 16]); }
+    for (const p of allPins()) { const [x, y] = A.pt(p.x, p.y); if (x > -40 && x < A.W + 40 && y > -40 && y < A.H + 40) obst.push([x - 14, y - 40, x + 14, y + 2]); }
+    if (here) { const [x, y] = A.pt(here.x, here.y); obst.push([x - 16, y - 30, x + 16, y + 16]); }
   },
   over(g, now, hits) {
     const W = A.W, H = A.H;
@@ -2153,7 +2137,7 @@ A.addLayer({
     if (route && route.stops.length) {
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '11px Righteous, Archivo, sans-serif';
       route.stops.forEach((i, k) => {
-        const x = A.sx(A.PX[i]) + 13, y = A.sy(A.PY[i]) - 15;
+        const pp = A.pinAt(i), x = pp[0] + 13, y = pp[1] - 15;
         if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return;
         if (routeP < 1 && (routeFr[route.at ? route.at[k] : k + (route.start ? 1 : 0)] ?? 0) > routeP) return;   // a linha ainda não chegou aqui
         g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fillStyle = '#22e6ff'; g.fill();
@@ -2168,7 +2152,7 @@ A.addLayer({
       rc.ids.forEach((id, k) => {
         const i = A.IDX.get(id);
         if (i == null) return;
-        const x = A.sx(A.PX[i]), y = A.sy(A.PY[i]);
+        const [x, y] = A.pinAt(i);
         if (x < -40 || x > W + 40 || y < -40 || y > H + 40) return;
         const got = A.found.has(id);
         g.beginPath(); g.arc(x, y, 24, 0, Math.PI * 2);
@@ -2184,7 +2168,7 @@ A.addLayer({
     if (chal) {
       const i = A.IDX.get(chal.id);
       if (i != null) {
-        const x = A.sx(A.PX[i]), y = A.sy(A.PY[i]);
+        const [x, y] = A.pinAt(i);
         g.beginPath(); g.arc(x, y, 27, 0, Math.PI * 2);
         g.lineWidth = 8; g.strokeStyle = 'rgba(255,210,63,.25)'; g.stroke();
         g.lineWidth = 2.5; g.setLineDash([6, 5]); g.strokeStyle = '#ffd23f'; g.stroke(); g.setLineDash([]);
@@ -2206,7 +2190,7 @@ A.addLayer({
     const showName = A.view.s > 0.12;
     g.font = '650 12px Archivo, system-ui, sans-serif';
     for (const p of allPins()) {
-      const x = A.sx(p.x), y = A.sy(p.y);
+      const [x, y] = A.pt(p.x, p.y);
       if (x < -40 || x > W + 40 || y < -10 || y > H + 60) continue;
       const r = 11;
       pinShape(g, x, y, r);
@@ -2226,7 +2210,7 @@ A.addLayer({
     }
     // você
     if (here) {
-      const x = A.sx(here.x), y = A.sy(here.y);
+      const [x, y] = A.pt(here.x, here.y);
       if (x > -30 && x < W + 30 && y > -30 && y < H + 30) {
         g.beginPath(); g.arc(x, y, 20, 0, Math.PI * 2); g.fillStyle = me.cor + '2e'; g.fill();
         g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fillStyle = me.cor; g.fill();
@@ -4065,6 +4049,7 @@ async function goShow(i) {
   showHunt(hu, true);
   A.toast(`🧭 ${hu.info}`);
 }
+A.goTo = (i) => goTo(i);
 function goTo(i) {
   if (activeHunt === 'ir' && goId === A.REC[i][9]) { goId = null; goPath = null; A.clearMask(); A.refreshPin(); return; }   // tocar de novo para a rota
   if (here) { goShow(i); return; }
@@ -4321,7 +4306,7 @@ document.addEventListener('leonida:mask', (e) => {
 });
 A.addLayer({
   under(g) {
-    if (!regOn || !regImg) return;
+    if (!regOn || !regImg || A.cam.t) return;
     g.save();
     g.fillStyle = 'rgba(8,2,20,.6)'; g.fillRect(0, 0, A.W, A.H);
     g.globalAlpha = 0.95; g.imageSmoothingEnabled = true;
@@ -4334,7 +4319,7 @@ A.addLayer({
     g.textAlign = 'center'; g.lineJoin = 'round';
     // as maiores (e as zeradas) primeiro; etiqueta que cairia em cima de outra espera você chegar mais perto
     for (const l of regLabels) {
-      const x = A.sx(l.R.x), y = A.sy(l.R.y);
+      const [x, y] = A.pt(l.R.x, l.R.y);
       if (x < -80 || x > W + 80 || y < -40 || y > H + 40) continue;
       g.font = '650 12px Archivo, system-ui, sans-serif';
       const hw = Math.max(g.measureText(l.R.n).width, 44) / 2 + 5, box = [x - hw, y - 20, x + hw, y + 18];
@@ -4365,7 +4350,7 @@ A.addLayer({
       const f = foundFx[k], u = (now - f.t0) / 750;
       if (u >= 1) { foundFx.splice(k, 1); continue; }
       if (u < 0) continue;
-      const x = A.sx(A.PX[f.i]), y = A.sy(A.PY[f.i]), e = 1 - (1 - u) ** 3;
+      const [x, y] = A.pinAt(f.i), e = 1 - (1 - u) ** 3;
       for (const [r0, w, al] of [[54, 3, 0.9], [30, 2, 0.6]]) {
         g.beginPath(); g.arc(x, y, 8 + r0 * e, 0, Math.PI * 2);
         g.lineWidth = w * (1 - u) + 0.5; g.strokeStyle = `rgba(45,255,180,${(al * (1 - u)).toFixed(3)})`; g.stroke();
@@ -4464,7 +4449,7 @@ function liveEventsJogos() {
 }
 A.addLayer({
   under(g) {
-    if (!terrOn || !terrImg) return;
+    if (!terrOn || !terrImg || A.cam.t) return;
     g.save();
     g.fillStyle = 'rgba(8,2,20,.5)'; g.fillRect(0, 0, A.W, A.H);
     g.globalAlpha = 0.9; g.imageSmoothingEnabled = true;
@@ -4475,7 +4460,7 @@ A.addLayer({
     const W = A.W, H = A.H;
     if (terrOn) {
       for (const l of terrLabels) {
-        const x = A.sx(l.R.x), y = A.sy(l.R.y);
+        const [x, y] = A.pt(l.R.x, l.R.y);
         if (x < -60 || x > W + 60 || y < -60 || y > H + 60) continue;
         const r = 17;
         g.beginPath(); g.arc(x, y, r + 3, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
@@ -4488,10 +4473,10 @@ A.addLayer({
       }
     }
     if (geoRes) {
-      const gx = A.sx(geoRes.x), gy = A.sy(geoRes.y), tx = A.sx(A.PX[geoRes.i]), ty = A.sy(A.PY[geoRes.i]);
+      const [gx, gy] = A.pt(geoRes.x, geoRes.y), [tx, ty] = A.pinAt(geoRes.i);
       g.lineCap = 'round';
       g.setLineDash([9, 7]); g.lineWidth = 3; g.strokeStyle = '#ffd23f';
-      g.beginPath(); g.moveTo(gx, gy); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]);
+      A.trace(g, [[geoRes.x, geoRes.y], [A.PX[geoRes.i], A.PY[geoRes.i]]]); g.stroke(); g.setLineDash([]);
       g.beginPath(); g.arc(tx, ty, 28, 0, Math.PI * 2); g.lineWidth = 7; g.strokeStyle = 'rgba(45,255,180,.25)'; g.stroke();
       g.lineWidth = 3; g.strokeStyle = '#2dffb4'; g.stroke();
       g.beginPath(); g.arc(gx, gy, 10, 0, Math.PI * 2); g.fillStyle = me.cor; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
