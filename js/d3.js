@@ -115,16 +115,24 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
     for (let k = 0; k < n; k++) { const q = gl.getActiveUniform(p, k).name.replace(/\[0\]$/, ''); u[q] = gl.getUniformLocation(p, q); }
     return { p, u };
   }
+  let slow = false;                                       // sem placa de vídeo: só liga se a pessoa pedir, e com menos qualidade
   function init() {
     if (state === 'lost') return false;
     if (gl) return true;
     try {
-      const opt = { alpha: true, premultipliedAlpha: true, antialias: true, depth: true, stencil: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !I.force };
+      const opt = { alpha: true, premultipliedAlpha: true, antialias: !slow, depth: true, stencil: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !I.force && !slow };
       gl = cv.getContext('webgl2', opt);
       if (!gl) { state = 'none'; return false; }
       setup();
     } catch (e) { console.warn('3D indisponível:', e.message); gl = null; state = 'none'; return false; }
     return true;
+  }
+  // o navegador recusou a placa de vídeo (ou não tem): tenta desenhar pelo processador
+  function force() {
+    if (state !== 'none') return load();
+    slow = true; state = 'off'; loading = null;
+    if (!init()) { slow = false; return Promise.resolve(false); }
+    return load();
   }
   function setup() {
     PG = {}; for (const k in SRC) PG[k] = program(k, SRC[k]);
@@ -582,6 +590,6 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
   function rise(id, t) { const h = (id * 0.61803) % 1, u = Math.max(0, Math.min(1, t * 1.3 - h * 0.3)); return u * u * (3 - 2 * u); }
   return {
     get ready() { return state === 'ok'; }, get state() { return state; }, get inter() { return inter; }, get ofPin() { return ofPin; }, get groundOk() { return groundOk; },
-    load, render, setState, pick, hidden, rise, dropTex, floorZ, stats: () => ({ tex: texs.size, cells: cells.size, tiles: list.length, ...info }),
+    load, force, render, setState, get slow() { return slow; }, pick, hidden, rise, dropTex, floorZ, stats: () => ({ tex: texs.size, cells: cells.size, tiles: list.length, ...info }),
   };
 };

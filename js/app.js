@@ -180,6 +180,7 @@ function camUpdate(now) {
   const want = d3Wanted(), go = want && D3.api.ready && D3.api.groundOk ? 1 : 0, dt = Math.min(60, now - D3.last || 16);
   D3.last = now;
   if (D3.api && D3.st !== D3.api.state) { D3.st = D3.api.state; mark3(); }
+  if (prefs.d3force && prefs.d3 !== false && booted && D3.api && D3.api.state === 'none' && !D3.fc) { D3.fc = 1; D3.api.force(); }      // já escolheu ligar sem placa de vídeo
   if (want && booted && !D3.api.ready && view.s > 0.42) D3.api.load();
   if (D3.k !== go) { D3.k = REDUCED ? go : go ? Math.min(1, D3.k + dt / 520) : Math.max(0, D3.k - dt / 380); if (D3.k !== go) requestDraw(); }
   if (view.s < S3A && !anim && !gest) D3.brg = 0;
@@ -2431,7 +2432,6 @@ D3.api = window.LEONIDA_D3 ? window.LEONIDA_D3({
   getTile(L, tx, ty, load) { const t = getTile(L, tx, ty, load); if (t) t.last = frameNo; return t; }, force: !!window.LEONIDA_GL,
   get W() { return W; }, get H() { return H; }, get DPR() { return DPR; }, get TI() { return TI; }, get vias() { return VIAS; },
 }) : null;
-if (D3.api && !window.WebGL2RenderingContext) D3.api = null;
 
 function setBuilding(j) { pinSheet.classList.toggle('in3', j >= 0 && d3Wanted()); if (D3.sel === j) return; D3.sel = j; D3.dirty = true; requestDraw(); }
 // leva a câmera até o prédio, com ele inteiro na parte livre da tela
@@ -2518,8 +2518,15 @@ function toggle3D(on) {
   toast(prefs.d3 ? 'Prédios em 3D ligados: chegue perto para ver' : 'Prédios em 3D desligados');
   requestDraw();
 }
-function mark3() { const b = $('b3d'); b.setAttribute('aria-pressed', String(prefs.d3 !== false)); b.hidden = !D3.api || D3.api.state === 'none'; }
+function mark3() { const b = $('b3d'), no = !D3.api || D3.api.state === 'none'; b.setAttribute('aria-pressed', String(prefs.d3 !== false && !no)); b.classList.toggle('no', no); if (D3.api && D3.api.slow) D3.q = 1; }
 $('b3d').onclick = () => {
+  if (!D3.api || D3.api.state === 'none') {                              // sem aceleração de vídeo: tenta assim mesmo e avisa
+    (D3.api ? D3.api.force() : Promise.resolve(false)).then((ok) => {
+      if (!ok) { toast('Este navegador está sem WebGL, então o 3D não abre aqui. Tente no Chrome ou no Safari atualizado.'); return; }
+      prefs.d3 = true; prefs.d3force = true; savePrefs(); mark3(); toast('3D ligado sem placa de vídeo: pode ficar lento'); if (view.s < 0.9) near3();
+    });
+    return;
+  }
   const off = prefs.d3 === false;
   if (off) toggle3D(true);
   if (CAM.t < 0.3 && view.s < 0.9) near3(); else if (!off) toggle3D(false);

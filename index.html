@@ -144,7 +144,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 body.sheet-open #ctrl,body.sheet-open #info,body.sheet-open #leg3{opacity:0;pointer-events:none}
 #b3d span{font:400 16px/1 var(--disp);letter-spacing:.3px}
 #b3d[aria-pressed=true]{color:#fff;background:linear-gradient(140deg,#7a3cff,#ff2a6d);box-shadow:0 0 18px rgba(255,42,109,.5)}
-#b3d[hidden]{display:none}
+#b3d.no span{opacity:.45;text-decoration:line-through}
 #north{position:fixed;right:max(68px,calc(env(safe-area-inset-right,0px) + 56px));bottom:calc(env(safe-area-inset-bottom,0px) + 300px);z-index:4;width:44px;height:44px;border-radius:50%;opacity:0;visibility:hidden;transition:opacity .2s}
 #north.show{opacity:1;visibility:visible}
 body.sheet-open #north{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 14px);right:14px}
