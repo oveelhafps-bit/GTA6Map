@@ -58,6 +58,7 @@ Com a galera na sala:
   atividade, com o contorno real de cada um. Tocar num prédio abre a lista do que tem dentro, andar por andar, com os itens na
   altura em que ficam no jogo. Dois dedos giram e inclinam; a legenda acende só um tipo; o botão 3D desliga.
   Na ficha do prédio dá para marcar tudo de uma vez e pular para o próximo que ainda tem coisa. A busca também acha prédio pelo nome.
+- **Deitado**: com o celular na horizontal, as fichas e listas abrem num painel à direita e o mapa continua à vista.
 - **Cidade viva**: no 3D, carros andam nas ruas, a água brilha e as palmeiras balançam (é enfeite, não vem do jogo). Descansa sozinha
   depois de um tempo parado e desliga em **Camadas → Opções**.
 - **Rotas pelas ruas** em todas as caçadas (e no Quero pegar, Tenho pouco tempo e Montar rota), respeitando a mão das ruas.

@@ -70,8 +70,25 @@ const TAGCOUNT = {};
 const RANKTAB = { valor: 'Mais valiosos', moses: 'Sem rastreador', casas: 'Casas com loot', perdiveis: 'Perdíveis', carros: 'Carros', armas: 'Armas', silenciadas: 'Com silenciador', blindados: 'Blindados' };
 
 // ---------------------------------------------------------------- tamanho
-function topInset() { return Math.max(130, Math.round($('top').getBoundingClientRect().bottom) + 14); }
+// celular deitado: as fichas viram um painel do lado direito (mesma regra do CSS)
+const LYING = window.matchMedia('(orientation:landscape) and (max-height:500px) and (min-width:560px)'), lying = () => LYING.matches;
+function topInset() { return Math.max(lying() ? 74 : 130, Math.round($('top').getBoundingClientRect().bottom) + 14); }
+// pedaço do mapa que sobra com uma ficha aberta: esquerda, topo, largura, altura
+function freeArea(sh, bottom = 90, min = 140) {
+  const top = topInset();
+  if (isWide()) return [440, top, W - 440, Math.max(min, H - 40 - top)];
+  if (lying()) { const l = $('info').offsetLeft; return [l, top, Math.max(160, W - (sh ? sh.offsetWidth : l) - l), Math.max(min, H - 24 - top)]; }
+  return [0, top, W, Math.max(min, H - (sh ? sh.offsetHeight : bottom) - top)];
+}
+// O iPhone avisa que a tela girou cedo demais, às vezes com a medida antiga ou quadrada, e não avisa de novo quando acerta.
+// Por isso o tamanho sai sempre da caixa do mapa e é conferido até assentar: senão o desenho fica esticado.
+const sizeOff = () => canvas.clientWidth !== W || canvas.clientHeight !== H || Math.min(window.devicePixelRatio || 1, 2) !== DPR;
+function fixSize() { if (!canvas.clientWidth || !canvas.clientHeight || !sizeOff()) return; resize(); if (raf && !document.hidden) { cancelAnimationFrame(raf); frame(performance.now()); } }
+let settleT = 0, settleN = 0;
+function settle() { settleN = 26; if (!settleT) settleT = setInterval(() => { fixSize(); if (--settleN <= 0) { clearInterval(settleT); settleT = 0; } }, 80); }
+let lastFit = null;
 function resize() {
+  const fit = lastFit && Math.abs(view.s / lastFit.s - 1) < 0.004 && Math.hypot(view.cx - lastFit.cx, view.cy - lastFit.cy) * view.s < 2;      // estava com o mapa inteiro na tela
   const nd = Math.min(window.devicePixelRatio || 1, 2);
   const dprChanged = nd !== DPR;
   DPR = nd;
@@ -81,14 +98,15 @@ function resize() {
   const lw = LANDBOX.x1 - LANDBOX.x0, lh = LANDBOX.y1 - LANDBOX.y0;
   MINS = Math.min(W / lw, H / lh) * 0.6;
   if (dprChanged && SPR.ready) { buildSprites(); labelCache.clear(); }
+  if (fit && !anim && !gest) Object.assign(view, fitView());
   clampView();
   requestDraw();
 }
 function fitView() {
   const lw = LANDBOX.x1 - LANDBOX.x0, lh = LANDBOX.y1 - LANDBOX.y0;
-  const top = topInset(), bottom = 76;
+  const top = topInset() - (lying() ? 10 : 0), bottom = lying() ? 18 : 76;      // deitado, os botões ficam dos lados: sobra mais altura
   const s = Math.min((W - 24) / lw, (H - top - bottom) / lh);
-  return { cx: (LANDBOX.x0 + LANDBOX.x1) / 2, cy: (LANDBOX.y0 + LANDBOX.y1) / 2 + ((top - bottom) / 2) / s, s };
+  return lastFit = { cx: (LANDBOX.x0 + LANDBOX.x1) / 2, cy: (LANDBOX.y0 + LANDBOX.y1) / 2 + ((top - bottom) / 2) / s, s };
 }
 function clampView() {
   view.s = Math.min(maxS(), Math.max(MINS, view.s));
@@ -99,7 +117,7 @@ function clampView() {
 // De longe o mapa é plano. De perto, com o 3D ligado, a câmera inclina e pode girar:
 // pt() leva um ponto do mundo para a tela; ground() diz que ponto do chão está num pixel. No modo plano dão o mesmo que sx/sy e wx/wy.
 const RAD = Math.PI / 180, S3A = 0.55, S3B = 1.0, MAXS3 = 11, PITCH = 52 * RAD;
-const D3 = { api: null, st: '', k: 0, pitch: PITCH, brg: 0, last: 0, sel: -1, flt: 0, clip: 0, scan0: 0, sp: null, q: 2, qr: 2, qm: store.get('leonida:q4', 1.7), qt: 0, f0: 0, dirty: true, dts: [], hold: null };
+const D3 = { api: null, st: '', k: 0, pitch: PITCH, brg: 0, last: 0, sel: -1, flt: 0, clip: 0, clipR: 0, scan0: 0, sp: null, q: 2, qr: 2, qm: store.get('leonida:q4', 1.7), qt: 0, f0: 0, dirty: true, dts: [], hold: null };
 const CAM = { t: 0, cp: 1, sp: 0, cb: 1, sb: 0, f: 1, D: 1, s: 1 };
 const clamp01 = (t) => Math.max(0, Math.min(1, t)), smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 const d3Wanted = () => prefs.d3 !== false && !!D3.api && D3.api.state !== 'none' && D3.api.state !== 'lost' && D3.api.state !== 'erro' && !API.noLabels;
@@ -1354,7 +1372,7 @@ function draw(now = performance.now()) {
   if (A && A.ready && (CAM.t > 0 || (d3Wanted() && !A.groundOk && view.s > 0.45))) {
     if (D3.dirty) { D3.dirty = false; A.setState(d3State); }
     themeBudget = Math.max(themeBudget, 1); CAM.q = D3.q; CAM.cap = prefs.d3all ? 1e4 : 6.5; CAM.x3 = D3.sel; CAM.light = API.theme === 'dia'; CAM.keep = true;
-    CAM.calmo = REDUCED; CAM.carros = CAM.palm = prefs.viva !== false; CAM.clip = D3.clip;
+    CAM.calmo = REDUCED; CAM.carros = CAM.palm = prefs.viva !== false; CAM.clip = D3.clip; CAM.clipR = D3.clipR;
     // raio-x: a faixa de luz sobe do chão ao telhado em pouco mais de um segundo
     CAM.scan = 9; if (D3.scan0) { const u = (now - D3.scan0) / 1150; if (u < 1 && !REDUCED) { CAM.scan = -0.08 + 1.25 * u * (2 - u) ** 0.35; requestDraw(); } else D3.scan0 = 0; }
     const ok = A.render(CAM); evictTiles();
@@ -1405,11 +1423,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && th
 // No celular a ficha aberta cobre a parte de baixo da tela: o 3D nem desenha o que está atrás dela
 let clipT = 0;
 function clip3() {
-  clearTimeout(clipT); if (D3.clip) { D3.clip = CAM.clip = 0; if (three && !raf) D3.api.render(CAM); }      // na hora: a parte que vai aparecer não pode piscar
+  clearTimeout(clipT); if (D3.clip || D3.clipR) { D3.clip = CAM.clip = D3.clipR = CAM.clipR = 0; if (three && !raf) D3.api.render(CAM); }      // na hora: a parte que vai aparecer não pode piscar
   if (isWide()) return;
   clipT = setTimeout(() => {
     const s = [pinSheet, bldSheet].find((x) => x.classList.contains('open')); if (!s) return;
-    const r = s.getBoundingClientRect(); if (Math.abs(r.bottom - H) > 3 || r.width < W - 4) return;
+    const r = s.getBoundingClientRect(); if (Math.abs(r.bottom - H) > 3) return;
+    if (lying()) { if (Math.abs(r.right - W) < 3 && r.top < 3) D3.clipR = CAM.clipR = Math.max(0, Math.floor(W - r.left - 28)); return; }
+    if (r.width < W - 4) return;
     D3.clip = CAM.clip = Math.max(0, Math.floor(H - r.top - 28));
   }, 750);
 }
@@ -1614,7 +1634,7 @@ function tap(x, y) {
 
 // ---------------------------------------------------------------- folha do pino
 const pinSheet = $('pinSheet'), pinBody = $('pin');
-const isWide = () => window.matchMedia('(min-width:900px)').matches;
+const isWide = () => !lying() && window.matchMedia('(min-width:900px)').matches;
 const DONE_CATS = new Set(['missao', 'pedido', 'boost']);
 const doneWord = (c) => (DONE_CATS.has(c.k) || c.g === 'Atividades' || c.g === 'Crime' ? ['feito', 'feitos', 'Feito', 'Marcar como feito'] : ['encontrado', 'encontrados', 'Encontrado', 'Marcar como encontrado']);
 const ogmUrl = (id) => `https://gta6.fbritoferreira.com/pt-br/l/${encodeURIComponent(id)}/`;
@@ -1769,15 +1789,12 @@ function select(i, opt = {}) {
 function ensureVisible(i, zoom) {
   const j = bOf ? bOf[i] : -1;
   if (j >= 0 && d3Wanted() && (zoom || CAM.t > 0.3)) { flyBuilding(j, pinSheet, i); return; }
-  const sh = isWide() ? 0 : pinSheet.offsetHeight;
-  const left = isWide() ? 440 : 0;
-  const top = topInset();
-  const tx = left + (W - left) / 2, ty = top + Math.max(40, H - sh - top) / 2;
+  const [left, top, fw, fh] = freeArea(pinSheet, 90, 40), tx = left + fw / 2, ty = top + fh / 2;
   let s = view.s;
   if (zoom) s = Math.max(Math.min(view.s, MAXS), d3Wanted() ? 1.3 : 0.8);
   const x = PX[i], y = PY[i];
   const C = camFor(s, {}, d3Wanted() && D3.api.state !== 'off' ? 1 : D3.k), p = zoom ? [0, 0] : pt(x, y);
-  const inside = p[0] > left + 30 && p[0] < W - 30 && p[1] > top && p[1] < H - sh - 20;
+  const inside = p[0] > left + 30 && p[0] < left + fw - 30 && p[1] > top && p[1] < top + fh - 20;
   if (inside && !zoom) return;
   const o = offsetAt(tx, ty, C);
   flyTo(x - o[0], y - o[1], s, zoom ? undefined : 420, { x, y, z: 0, px: tx, py: ty });
@@ -1844,9 +1861,9 @@ function nextNearby(i) {
   select(best, { fly: 'zoom' });
 }
 function dragClose(sheet, handle, onClose) {
-  let y0 = null, dy = 0;
-  handle.addEventListener('pointerdown', (e) => { y0 = e.clientY; dy = 0; handle.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; clip3(); clearTimeout(clipT); });
-  handle.addEventListener('pointermove', (e) => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); sheet.style.transform = `translateY(${dy}px)`; });
+  let y0 = null, x0 = 0, dy = 0;
+  handle.addEventListener('pointerdown', (e) => { y0 = e.clientY; x0 = e.clientX; dy = 0; handle.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; clip3(); clearTimeout(clipT); });
+  handle.addEventListener('pointermove', (e) => { if (y0 == null) return; dy = Math.max(0, lying() ? Math.max(e.clientX - x0, e.clientY - y0) : e.clientY - y0); sheet.style.transform = lying() ? `translateX(${dy}px)` : `translateY(${dy}px)`; });
   const up = () => { if (y0 == null) return; y0 = null; sheet.style.transition = ''; sheet.style.transform = ''; if (dy > 70) onClose(); else clip3(); };
   handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
 }
@@ -2352,7 +2369,41 @@ function saveViewSoon() {
   clearTimeout(saveT);
   saveT = setTimeout(() => store.set('gta6map:view', { cx: Math.round(view.cx), cy: Math.round(view.cy), s: +view.s.toFixed(5) }), 400);
 }
-window.addEventListener('resize', resize);
+window.addEventListener('resize', () => { fixSize(); settle(); });
+for (const ev of ['orientationchange', 'pageshow']) window.addEventListener(ev, settle);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) settle(); });
+if (window.visualViewport) visualViewport.addEventListener('resize', () => { if (sizeOff()) settle(); });
+if (window.ResizeObserver) new ResizeObserver(fixSize).observe(canvas);
+window.addEventListener('pointerdown', fixSize, { passive: true, capture: true });      // última garantia: ao tocar, a medida já está certa
+// virou com uma ficha aberta: o item (ou o prédio) volta para a parte livre do mapa
+let turnT = 0;
+LYING.addEventListener('change', () => { settle(); clip3(); clearTimeout(turnT); turnT = setTimeout(() => {
+  fixSize(); if (gest) return;
+  if (bldSheet.classList.contains('open') && D3.sel >= 0) flyBuilding(D3.sel, bldSheet); else if (sel >= 0 && pinSheet.classList.contains('open')) ensureVisible(sel);
+}, 620); });
+// Defeito do iPhone com o app da Tela de Início: a página às vezes fica uns 60 px mais curta que a tela (ao abrir, depois de girar ou de usar o teclado)
+// e sobra uma faixa embaixo. O CSS já deixa a raiz com 100vh, que faz o iOS esticar o app; aqui, se a faixa ficou, a página some e volta no mesmo
+// instante, o que obriga o iOS a medir de novo. Se nem assim, o mapa se dissolve na cor da faixa em vez de acabar num corte.
+const iosApp = /iPhone|iPod/.test(navigator.userAgent) && (navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches);
+let healing = false, healFail = 0;
+const stripPx = () => Math.max(0, (innerHeight > innerWidth ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) - innerHeight);
+const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+function markStrip() { const n = stripPx(), on = n >= 20 && n <= 100 && !typing(); document.body.classList.toggle('faixa', on); return on; }
+async function healStrip() {
+  if (healing || typing() || document.hidden || !markStrip() || healFail > 2) return;      // não adiantou três vezes: não insiste
+  healing = true;
+  const b = document.body, rolls = [...document.querySelectorAll('#chips,.sheet.open,.sheet.open *')].filter((e) => e.scrollTop || e.scrollLeft).map((e) => [e, e.scrollTop, e.scrollLeft]);
+  b.style.display = 'none'; void b.offsetHeight; b.style.display = ''; for (const [e, t, l] of rolls) { e.scrollTop = t; e.scrollLeft = l; }
+  await new Promise((r) => setTimeout(r, 700));
+  healing = false; fixSize(); settle(); healFail = markStrip() ? healFail + 1 : 0;
+}
+if (iosApp) {
+  let ht = 0; const later = (ms) => { clearTimeout(ht); ht = setTimeout(healStrip, ms); };
+  window.matchMedia('(orientation:portrait)').addEventListener('change', () => later(750));
+  document.addEventListener('focusout', () => later(420));
+  window.addEventListener('resize', () => { if (!healing) markStrip(); });
+  later(2200);                                            // ao abrir, dá tempo de o iOS esticar sozinho
+}
 if (window.ResizeObserver) new ResizeObserver(() => { document.documentElement.style.setProperty('--ih', $('info').offsetHeight + 'px'); }).observe($('info'));      // o que fica em cima da barra de baixo sobe junto com ela
 document.addEventListener('leonida:refresh', () => { updateInfo(); if (layers.classList.contains('open') && tab === 'Opções') renderLayers(); });
 window.__openOptions = () => { tab = 'Opções'; openLayers(); };
@@ -2547,8 +2598,7 @@ D3.api = window.LEONIDA_D3 ? window.LEONIDA_D3({
 function setBuilding(j) { pinSheet.classList.toggle('in3', j >= 0 && d3Wanted()); if (D3.sel === j) return; D3.sel = j; D3.dirty = true; if (j >= 0) D3.scan0 = performance.now() + 260; requestDraw(); }
 // leva a câmera até o prédio, com ele inteiro na parte livre da tela
 function flyBuilding(j, sh, i) {
-  const o = D3.api.inter[j], wide = isWide(), left = wide ? 440 : 0, top = topInset(), bot = wide ? 40 : sh ? sh.offsetHeight : 90;
-  const aw = W - left, ah = Math.max(140, H - bot - top), w = o.r * 2;
+  const o = D3.api.inter[j], [left, top, aw, ah] = freeArea(sh), w = o.r * 2;
   let s = Math.min(0.7 * aw / w, 0.74 * ah / (w * Math.cos(D3.pitch) + o.h * Math.sin(D3.pitch)));
   s = Math.max(1.05, Math.min(6.5, s));
   const big = i != null && o.r > 45 && o.h < 45;                          // shopping, porto, estádio: em vez do prédio inteiro, chega perto do item
@@ -2646,9 +2696,9 @@ dragClose(bldSheet, $('bldGrab'), closeBuilding);
 if (window.ResizeObserver) { const ro = new ResizeObserver(() => clip3()); ro.observe(pinSheet); ro.observe(bldSheet); }      // a ficha mudou de tamanho: refaz a conta do que ela cobre
 function orbit(o) {
   if (anim && anim.type === 'orbit') { stopAnim(); requestDraw(); return; }
-  const wide = isWide(), left = wide ? 440 : 0, top = topInset(), bot = wide ? 40 : bldSheet.offsetHeight;
+  const [left, top, aw, ah] = freeArea(bldSheet);
   D3.hold = null;
-  anim = { type: 'orbit', last: performance.now(), x: (o.x0 + o.x1) / 2, y: (o.y0 + o.y1) / 2, z: o.h * 0.42, px: left + (W - left) / 2, py: top + Math.max(140, H - bot - top) / 2 };
+  anim = { type: 'orbit', last: performance.now(), x: (o.x0 + o.x1) / 2, y: (o.y0 + o.y1) / 2, z: o.h * 0.42, px: left + aw / 2, py: top + ah / 2 };
   requestDraw();
 }
 // liga e desliga; de longe, o botão leva para perto, onde os prédios sobem

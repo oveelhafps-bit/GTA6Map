@@ -618,7 +618,7 @@ void main() { vec4 g = proj(vec3(aO, 0.)); float h = fract(dot(aO, vec2(.7548, .
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, stTex); gl.activeTexture(gl.TEXTURE0);
     gl.viewport(0, 0, cw, ch); gl.clearColor(C.haze[0], C.haze[1], C.haze[2], 1);
     // o que está atrás da ficha aberta não precisa ser desenhado
-    if (C.clip > 0) { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, Math.round(C.clip * dpr), cw, ch); } else gl.disable(gl.SCISSOR_TEST);
+    if (C.clip > 0 || C.clipR > 0) { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, Math.round((C.clip || 0) * dpr), cw - Math.round((C.clipR || 0) * dpr), ch); } else gl.disable(gl.SCISSOR_TEST);
     gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
     // chão
