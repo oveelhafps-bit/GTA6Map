@@ -2023,6 +2023,7 @@ function renderLayers() {
       <div class="chapsel"><b>Modo sem spoiler</b><span>Em que capítulo você está? O mapa esconde o que só libera depois.</span>
         <div class="chiprow scroll">${CHAP_NAMES.map((n, k) => `<button class="chip" data-chap="${k}" aria-pressed="${(prefs.chap || 0) === k}">${n}</button>`).join('')}</div></div>
     </div>
+    <div class="acts optshare"><button class="act" id="oShare">${icon('share-2')}Compartilhar o mapa</button></div>
     <div class="danger"><button class="act warn" id="oReset">${icon('undo-2')}Zerar progresso</button><span id="oResetMsg" class="credits" style="margin:0"></span></div>
     <div class="credits">
       <p><b>Projeto de fã, não oficial.</b> Sem vínculo com a Rockstar Games ou a Take-Two. GTA, Leonida e os nomes do jogo pertencem aos donos. As ilustrações dos itens são desenhos deste app, não imagens do jogo.</p>
@@ -2032,9 +2033,10 @@ function renderLayers() {
       <p>Missões e melhorias resumidas de <a href="https://conquestcapped.com/guides/gta-6/strangers-and-freaks/" target="_blank" rel="noopener">ConquestCapped</a> e <a href="https://meowdb.com/gta6/stat-boosts" target="_blank" rel="noopener">MeowDB</a>. Rankings, blindados e silenciadores: fontes citadas em “Mais procurados”. Ícones: <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC).</p>
       <p>Preço de venda, registro e rastreador dos carros: dados da <a href="https://meowdb.com/gta6/keep-or-sell" target="_blank" rel="noopener">NiaDB</a> (<a href="https://meowdb.com/gta6/owning-cars" target="_blank" rel="noopener">rastreadores</a>), completados com números pontuais de MetaForge, GuruGamer, Dexerto e outros guias, citados no cartão de cada carro.</p>
       <p>Fotos dos itens: imagens do jogo (Rockstar Games), carregadas do <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a>, que as publica para outros apps usarem. Casas com loot: montadas por este app juntando os itens que ficam dentro de cada casa.</p>
-      <p>Sala da galera: passa pelos servidores MQTT públicos e gratuitos da <a href="https://www.emqx.com/en/mqtt/public-mqtt5-broker" target="_blank" rel="noopener">EMQX</a> e da <a href="https://www.hivemq.com/mqtt/public-mqtt-broker/" target="_blank" rel="noopener">HiveMQ</a>, cifrada com o código da sala. Vai só nick, avatar, frase e progresso.</p>
+      <p>Sala da galera: passa pelos servidores MQTT públicos e gratuitos da <a href="https://www.emqx.com/en/mqtt/public-mqtt5-broker" target="_blank" rel="noopener">EMQX</a> e da <a href="https://www.hivemq.com/mqtt/public-mqtt-broker/" target="_blank" rel="noopener">HiveMQ</a>, cifrada com o código da sala. Vai só nick, avatar, frase e progresso, e só depois que você escolhe um nick.</p>
       <p>Seu progresso fica salvo neste aparelho.</p>
     </div>`;
+    $('oShare').onclick = () => { if (typeof API.shareMap === 'function') API.shareMap(); };
     $('oHide').onclick = () => { prefs.hideFound = !prefs.hideFound; savePrefs(); computeVis(); renderLayers(); };
     $('oLab').onclick = () => { prefs.labels = !prefs.labels; savePrefs(); renderLayers(); requestDraw(); };
     $('oUE').onclick = () => { prefs.hideUE = !prefs.hideUE; savePrefs(); computeVis(); renderLayers(); };

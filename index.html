@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="description" content="Mapa interativo de fã do GTA 6: carros raros, blindados e tunados, armas lendárias, relógios, missões e colecionáveis de Leonida, em visual neon de Vice City. Funciona sem internet.">
+<meta name="description" content="Mapa de fã do GTA 6 com prédios em 3D: carros raros, armas, relógios, missões, loot e rotas pelas ruas de Leonida. Em português, grátis e funciona sem internet. Projeto não oficial.">
 <meta name="theme-color" content="#0d0820">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -13,10 +13,15 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Mapa GTA 6">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Leonida: mapa de fã do GTA 6">
-<meta property="og:description" content="Mapa interativo de fã do GTA 6: carros raros, blindados e tunados, armas lendárias, relógios, missões e colecionáveis de Leonida, em visual neon de Vice City. Funciona sem internet.">
+<meta property="og:title" content="Mapa do GTA 6 em 3D, feito de fã">
+<meta property="og:locale" content="pt_BR">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:description" content="Mapa de fã do GTA 6 com prédios em 3D: carros raros, armas, relógios, missões, loot e rotas pelas ruas de Leonida. Em português, grátis e funciona sem internet. Projeto não oficial.">
 <meta property="og:url" content="https://oveelhafps-bit.github.io/GTA6Map/">
-<meta property="og:image" content="https://oveelhafps-bit.github.io/GTA6Map/icons/icon-512.png">
+<meta property="og:image" content="https://oveelhafps-bit.github.io/GTA6Map/icons/capa.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Prédios de Vice City em 3D neon à beira da água, com o título Mapa do GTA 6 em 3D">
 <title>Mapa GTA 6</title>
 <meta name="claude:search" content="Mapa interativo de fã do GTA 6 com o estado de Leonida e Vice City, em visual neon noturno de anos 80 com pôr do sol, palmeiras e estradas cor-de-rosa brilhando. Mostra onde ficam carros raros (blindados, tunados e antigos), armas lendárias (com e sem silenciador, submetralhadoras), relógios, missões, colecionáveis e mais, com um ranking dos itens mais procurados. Arraste, dê zoom, filtre, busque e marque o que já encontrou, como um mapa de colecionáveis de jogo de mundo aberto.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -872,6 +877,8 @@ body.tapmode #rankPill,body.geobar #rankPill{opacity:0;pointer-events:none}
 #nick .act{width:100%;justify-content:center;height:50px;margin-top:6px;font-size:16px}
 #nick .act[disabled]{opacity:.45;box-shadow:none;cursor:default}
 #nick .nfoot{font-size:12.5px;margin-top:12px}
+#nick .nlater{display:block;width:100%;min-height:44px;margin-top:4px;padding:10px;border:0;background:none;color:var(--mute);font:600 14.5px var(--body,Archivo),system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+#nick .nlater[hidden]{display:none}
 @keyframes nickin{from{opacity:0}to{opacity:1}}
 @keyframes nickup{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
 @keyframes flick{0%,19%,23%,60%,64%,100%{opacity:1}21%,62%{opacity:.55}}

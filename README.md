@@ -45,8 +45,10 @@ Com a galera na sala:
 - **Caçadas → Tenho pouco tempo**: diga se tem 10, 20, 30 ou 45 minutos e o app monta o circuito que cabe.
 - **Ir até lá** (em cada item): traça a rota pelas ruas, de onde você está no jogo até o item, com a distância e o tempo
   (usa a malha de estradas do gtageolib e respeita a mão das ruas). A mira atualiza onde você está.
-- **Primeira vez**: quem abre o app escolhe um nick antes de usar. Sem nick ninguém aparece no ranking, e a mesma tela
-  aceita o link ou o código da sala da galera. Nick repetido na mesma sala é recusado.
+- **Dois links diferentes**: o link do site abre só o mapa, sem pedir nada e sem conectar em sala nenhuma. O **convite**
+  (Social → Chamar a galera) leva o código da sala: só entra no ranking quem tem ele.
+- **Nick**: é pedido a quem chega pelo convite ou quer criar um ranking. Sem nick ninguém aparece no ranking, e a mesma
+  tela aceita o link ou o código da sala. Nick repetido na mesma sala é recusado.
 - **Perfil protegido**: cada aparelho tem um par de chaves (ECDSA P-256) e assina tudo o que manda para a sala. O id do
   jogador é tirado da chave pública, então ninguém da sala muda o nick ou o placar de outro, nem escreve no nome dele.
   Mensagem forjada é recusada e quem está na sala é avisado. Perfis de versões antigas do app aparecem até 20/01/2027.

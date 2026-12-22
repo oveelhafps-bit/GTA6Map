@@ -75,6 +75,7 @@ const ago = (t) => {
 const initial = (n) => esc((clampStr(n, 24)[0] || '?').toUpperCase());
 const ava = (nome, cor, isMe, emoji, big) => `<span class="ava${isMe ? ' me' : ''}${okEmoji(emoji) ? ' emo' : ''}${big ? ' big' : ''}" style="--c:${okColor(cor)}">${okEmoji(emoji) ? okEmoji(emoji) : initial(nome)}</span>`;
 const myName = () => me.nome || 'Você';
+const noNick = () => !me.nome && !inFrame;      // visitante: abriu o link do mapa e ainda não quis entrar em nenhum ranking
 const catOf = (i) => A.CATS[A.PC[i]];
 const trackable = (i) => catOf(i).t === 1;
 function weekStart() { const d = new Date(); const day = (d.getDay() + 6) % 7; d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - day); return d.getTime(); }
@@ -325,6 +326,19 @@ async function share(obj, text) {
   linkBox = text + '\n' + url;
   render();
 }
+
+// link comum do mapa: não leva ninguém para o ranking (o convite é outro link, com o código da sala)
+async function shareMap() {
+  const url = baseUrl(), text = 'Mapa do GTA 6 em 3D, feito de fã: carros, armas, missões e loot, em português.';
+  A.lastShare = url;
+  if (navigator.share && !inFrame) {
+    try { await navigator.share({ title: 'Mapa GTA 6', text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); A.toast('Link do mapa copiado. Pode mandar para qualquer um.'); return; } catch (e) { /* sem área de transferência */ }
+  linkBox = text + '\n' + url;
+  if (sheet.classList.contains('open')) render(); else openGalera('social');
+}
+A.shareMap = shareMap;
 
 // ---------------------------------------------------------------- links recebidos
 function clean(o) {
@@ -617,9 +631,10 @@ function tabSocial() {
   if (alone) h += liveCard();
   h += `<div class="gcard"><div class="phead">${ava(myName(), me.cor, true, me.emoji)}<div style="flex:1"><h3 style="margin:0">${esc(myName())}</h3><p style="margin:2px 0 0">${esc(titleOf(myStats.total))} · ${fmt(myBadges.size)} medalha${myBadges.size === 1 ? '' : 's'}</p></div>
       <button class="mini" data-act="profile" data-id="${esc(me.id)}">Ver perfil</button></div>
-    ${me.nome ? '' : `<p>Escolha seu nick em <b>Perfil</b> para aparecer certinho no ranking.</p>`}
+    ${me.nome || noNick() ? '' : `<p>Escolha seu nick em <b>Perfil</b> para aparecer certinho no ranking.</p>`}
     <div class="acts"><button class="act primary" data-act="share-progress">${icon('share-2')}Mandar meu progresso</button><button class="act" data-act="card-me">${icon('image')}Cartão para o grupo</button>${me.nome ? '' : `<button class="act" data-act="go-perfil">${icon('user')}Escolher nick</button>`}</div></div>`;
   if (!alone) h += liveCard();
+  if (!inFrame) h += mapCard();
   if (sala && liveData('feed')) h += feedSection(null, 25);
   h += `<div class="gcard"><h3>Recebeu um link ou código?</h3><p>Se o link abriu no navegador em vez do app, copie e cole aqui. Também dá para digitar o código da sala.</p>
     <div class="rform"><input id="gPaste" placeholder="Cole o link ou digite o código" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="act" data-act="paste">Abrir</button></div></div>`;
@@ -640,6 +655,8 @@ function rankingBlock(ps) {
     <div class="chiprow scroll">${RANK_BY.map(([k, n]) => `<button class="chip" data-act="rank-by" data-k="${k}" aria-pressed="${k === rankBy}">${n}</button>`).join('')}</div>`;
   // frase do "onde eu estou"
   let you;
+  if (noNick() && rows.length < 2) return `<div class="rkhead"><h3>${icon('trophy')}Ranking da galera</h3></div><div class="gcard hl" id="entraCard"><h3>Dispute com seus amigos</h3><p>Escolha um nick, mande o convite no grupo e vejam quem acha mais coisa. O ranking se atualiza sozinho, sem conta, e só entra quem tem o convite.</p>
+    <div class="acts"><button class="act primary" data-act="nick-new">${icon('trophy')}Criar meu ranking</button><button class="act" data-act="nick-code">${icon('link')}Tenho um convite</button></div></div>`;
   if (rows.length < 2) you = 'Só você por enquanto. Toque em <b>Chamar a galera</b> e mande o convite no grupo: quem entrar aparece aqui e o ranking se atualiza sozinho.';
   else if (myK === 0) {
     const gap = rows[0].v - rows[1].v;
@@ -741,13 +758,13 @@ function feedSection(byId, limit) {
 }
 function liveCard() {
   if (inFrame) return '<div class="gcard"><h3>Sala da galera</h3><p>O ranking que se atualiza sozinho funciona no app do GitHub: <b>oveelhafps-bit.github.io/GTA6Map</b>.</p></div>';
-  if (!sala) return '';
+  if (!sala || noNick()) return '';
   const others = othersInRoom();
   const on = players().filter((p) => !p.me && p.live && online(p)).length + 1;
   const st = live.status === 'on' ? `<span class="livedot on"></span>Ao vivo · ${fmt(on)} online${others ? ` · ${fmt(others + 1)} na sala` : ''}`
     : live.status === 'err' ? '<span class="livedot"></span>' + esc(live.err) : '<span class="livedot wait"></span>Conectando…';
   let h = `<div class="gcard${others ? '' : ' hl'}" id="salaCard"><h3>${others ? 'Sala da galera' + (sala.g ? ' · ' + esc(sala.g) : '') : 'Chame a galera para o ranking'}</h3>`;
-  if (!others) h += '<p>Mande o convite no grupo. Quem tocar no link entra na sala e o ranking passa a se atualizar sozinho, na hora, para todo mundo. Sem conta e sem configurar nada.</p>';
+  h += others ? '<p>Só entra quem tem o convite. Mande só para quem vai jogar com você.</p>' : '<p>Mande o convite no grupo. Quem tocar no link entra na sala e o ranking passa a se atualizar sozinho, na hora, para todo mundo. Sem conta e sem configurar nada.</p>';
   h += `<p class="livest">${st}</p>
     <div class="codebox"><span>Código da sala</span><b>${fmtCode(sala.code)}</b></div>
     <div class="acts"><button class="act primary" data-act="sala-invite">${icon('share-2')}Chamar a galera</button><button class="act" data-act="code-copy">${icon('copy')}Copiar código</button>${live.status === 'err' ? `<button class="act" data-act="sala-retry">${icon('wifi')}Tentar de novo</button>` : ''}</div>
@@ -756,6 +773,9 @@ function liveCard() {
   const srv = live.conns.map((c) => `${brokerName(c.url)} ${c.up ? '✓' : '…'}`).join(' · ');
   return h + `<p class="gnote">O código vai só no convite. O que passa pela sala (nick, avatar e progresso) vai cifrado com ele.${srv ? ' Servidores: ' + srv + '.' : ''}</p></div>`;
 }
+
+// o link do mapa e o convite são coisas diferentes: este aqui pode ir para qualquer lugar
+const mapCard = () => `<div class="gcard" id="mapaCard"><h3>Mostrar o mapa para alguém</h3><p>Este link abre só o mapa. Quem tocar nele não entra no seu ranking e não vê quem está nele.</p><div class="acts"><button class="act" data-act="map-share">${icon('map')}Compartilhar o mapa</button></div></div>`;
 
 // ---------------------------------------------------------------- aba Caçadas e rota
 function huntById(id) { return pseudoHunt(id) || hunts.find((x) => x.id === id) || null; }
@@ -1562,6 +1582,7 @@ async function joinSala(s) {
   render();
   renderPill();
   nickRoomLine();
+  askNick();                                                                              // quem chega por convite escolhe o nick antes de usar
   // um código digitado errado também "entra", numa sala vazia: avisa, em vez de deixar a pessoa esperando sozinha
   clearTimeout(aloneT);
   const code = s.code;
@@ -1704,7 +1725,8 @@ body.addEventListener('input', (e) => {
 body.addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'gNome' && !inFrame && nickTaken(t.value)) { t.value = me.nome; A.toast('Já tem alguém com esse nick na sala. Mantive o seu.'); }
-  else if (t.id === 'gNome' && !inFrame && !nickOk(t.value)) { t.value = me.nome; A.toast('O nick precisa de pelo menos 2 letras. Mantive o anterior.'); }
+  else if (t.id === 'gNome' && !inFrame && !nickOk(t.value)) { if (me.nome) { t.value = me.nome; A.toast('O nick precisa de pelo menos 2 letras. Mantive o anterior.'); } }
+  else if (t.id === 'gNome') gotNick();
 });
 
 // ---------------------------------------------------------------- toque no mapa (posição, pino novo)
@@ -1741,11 +1763,14 @@ A.onLongPress = (x, y) => {
 };
 
 // ---------------------------------------------------------------- ações do painel
+// o que vai para os amigos com o seu nome: antes, um nick
+const NICK_ACTS = new Set(['sala-invite', 'share-progress', 'pins-share', 'chal-share', 'card-me']);
 body.addEventListener('submit', (e) => e.preventDefault());
 body.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.disabled) return;
   const act = b.dataset.act;
+  if (noNick() && NICK_ACTS.has(act)) { askNick(); return; }
   if (ROUTE_ACTS.has(act) && !roads) await roadsSoon();
   switch (act) {
     case 'linkbox-close': linkBox = ''; render(); break;
@@ -1843,7 +1868,7 @@ body.addEventListener('click', async (e) => {
       if (!me.nome) me.nome = clampStr(p.nome, 24);
       if (!me.emoji && p.e) me.emoji = okEmoji(p.e);
       me.cor = okColor(p.cor);
-      saveMe();
+      saveMe(); gotNick();
       if (!isKeyId(p.id)) { setPath(['jogadores', p.id], null); liveSend('/jogadores/' + p.id, null); }
       publishMeSoon();
       viewProfile = null;
@@ -1971,7 +1996,7 @@ body.addEventListener('click', async (e) => {
     }
     case 'hunt-share': {
       const hu = huntById(b.dataset.id);
-      if (hu) await share({ k: 'h', c: CHK, n: hu.nome, de: myName(), cor: me.cor, s: packSet(hu.ids), t: Date.now() }, `Caçada “${hu.nome}” no mapa de GTA 6 (${hu.ids.length} itens). Bora?`);
+      if (hu) await share({ k: 'h', c: CHK, n: hu.nome, de: me.nome, cor: me.cor, s: packSet(hu.ids), t: Date.now() }, `Caçada “${hu.nome}” no mapa de GTA 6 (${hu.ids.length} itens). Bora?`);
       break;
     }
     // pinos
@@ -2040,6 +2065,9 @@ body.addEventListener('click', async (e) => {
     }
     // ao vivo
     case 'sala-join': { const p = pending; pending = null; if (p && p.k === 's') { joinSala(p); A.toast(`Você entrou na sala${p.g ? ' da galera ' + p.g : ''}!`); } break; }
+    case 'nick-new': askNick(); break;
+    case 'nick-code': askNick({ code: true }); break;
+    case 'map-share': await shareMap(); break;
     case 'sala-invite': {
       if (sala.auto) { sala.auto = 0; store.set('leonida:sala', sala); }
       const g = sala.g || me.galera;
@@ -3902,7 +3930,7 @@ function dailyCard() {
   const s = dailyState(), run = dailyRun(), left = s.items.length - s.got, on = activeHunt === 'daily';
   if (!s.items.length) return '';
   let h = `<div class="gcard daily${s.done ? ' done' : ''}"><h3>${icon('sunset')}${s.r ? 'Caçada extra' : 'Caçada do dia'}</h3>
-    <p>${s.done ? '<b>Feito!</b> Os 3 de hoje estão pegos. Amanhã tem mais 3.' : `Os mesmos 3 itens do widget. ${left === 1 ? 'Falta <b>1</b>' : `Faltam <b>${left}</b>`}: completar conta no ranking de Caçadas.`}</p>`;
+    <p>${s.done ? '<b>Feito!</b> Os 3 de hoje estão pegos. Amanhã tem mais 3.' : `${noNick() ? '3 itens novos por dia, iguais para todo mundo.' : 'Os mesmos 3 itens do widget.'} ${left === 1 ? 'Falta <b>1</b>' : `Faltam <b>${left}</b>`}: completar conta no ranking de Caçadas.`}</p>`;
   h += s.items.map((i) => pinRow(i, `<span class="dck${A.PF[i] & 128 ? ' on' : ''}">${A.PF[i] & 128 ? icon('circle-check') : ''}</span>`)).join('');
   h += `<div class="acts">${s.done ? `<button class="act primary" data-act="daily-more">${icon('plus')}Mais 3</button>`
     : on ? `<button class="act primary" data-act="hunt-next">${icon('navigation')}Próxima parada</button><button class="act" data-act="hunt-stop">${icon('x')}Parar de mostrar</button>`
@@ -4505,7 +4533,7 @@ function renderPill() {
     const rows = ranked(players(), 'total');
     if (rows.length < 2) {
       pill.className = 'solo';
-      pill.innerHTML = `<span class="tro">${icon('trophy')}</span><span class="cta"><b>Ranking da galera</b><small>Toque para chamar os amigos</small></span>`;
+      pill.innerHTML = `<span class="tro">${icon('trophy')}</span><span class="cta"><b>${noNick() ? 'Ranking com amigos' : 'Ranking da galera'}</b><small>${noNick() ? 'Toque para criar ou entrar' : 'Toque para chamar os amigos'}</small></span>`;
       pillPrev = null;
       return;
     }
@@ -4535,8 +4563,12 @@ function renderPill() {
 document.addEventListener('leonida:found', renderPill);
 setInterval(renderPill, 60000);
 
-// ---------------------------------------------------------------- primeira vez: escolher o nick
-// Sem nick ninguém aparece no ranking: quem abre o app pela primeira vez (ou ainda não tem nick) escolhe um antes de usar.
+// ---------------------------------------------------------------- escolher o nick
+// Sem nick ninguém aparece no ranking. Quem chega pelo convite (ou já está na sala dos amigos) escolhe um antes de usar.
+// Quem abre o link comum do mapa entra direto: a tela só aparece quando a pessoa quer criar ou entrar num ranking, e dá para deixar para depois.
+const inRoomNow = () => !!(sala && !sala.auto);
+// ganhou um nick agora: a sala começa a funcionar
+function gotNick() { if (me.nome && sala && !inFrame && !live.conns.length) { liveStart(); renderPill(); } }
 const nickOk = (v) => clampStr(v, 24).length >= 2;
 function nickTaken(v) {
   const k = clampStr(v, 24).toLowerCase(), lp = liveData('jogadores');
@@ -4546,11 +4578,12 @@ function nickTaken(v) {
 let nickDlg = null, nickHeld = [];
 function nickRoomLine() {
   if (!nickDlg) return;
-  const inRoom = !!(sala && !sala.auto);
+  const inRoom = inRoomNow(), code = nickDlg.dataset.code === '1';
   nickDlg.querySelector('.nroom').textContent = inRoom
     ? `Você já está na sala${sala.g ? ' da galera ' + sala.g : ' da galera'}. Só falta o nick para aparecer no ranking.`
-    : 'É com ele que você aparece no ranking da galera.';
+    : code ? 'Cole também o convite que seu amigo mandou.' : 'É com ele que você aparece no ranking dos seus amigos.';
   nickDlg.querySelector('.ncode').hidden = inRoom;
+  nickDlg.querySelector('.nlater').hidden = inRoom;
 }
 function nickClose() {
   const d = nickDlg;
@@ -4561,19 +4594,21 @@ function nickClose() {
   d.classList.add('out');
   setTimeout(() => d.remove(), 260);
 }
-function askNick() {
+function askNick(o) {
   if (nickDlg || me.nome || inFrame) return;
   const d = document.createElement('div');
   d.id = 'nick';
+  if (o && o.code) d.dataset.code = '1';
   d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'nickT');
   d.innerHTML = `<form novalidate>
     <div class="script" aria-hidden="true">bem-vindo</div>
     <h2 id="nickT">Escolha seu nick</h2>
     <p class="nroom"></p>
     <div class="fld who"><button type="button" class="ava" aria-label="Trocar a cor do avatar" style="--c:${okColor(me.cor)}">?</button><input id="nickIn" maxlength="24" placeholder="Como a galera te chama" aria-label="Seu nick" autocomplete="nickname" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></div>
-    <div class="fld ncode"><label for="nickCode">Link ou código da sala (opcional)</label><input id="nickCode" placeholder="Cole aqui o convite da galera" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><small>Sem convite? Entre assim mesmo e chame a galera depois, em Social.</small></div>
+    <div class="fld ncode"><label for="nickCode">${o && o.code ? 'Link ou código do convite' : 'Link ou código da sala (opcional)'}</label><input id="nickCode" placeholder="Cole aqui o convite da galera" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">${o && o.code ? '' : '<small>Sem convite? Entre assim mesmo e chame a galera depois, em Social.</small>'}</div>
     <p class="err" role="alert"></p>
     <button class="act primary" type="submit" disabled>${icon('trophy')}Entrar no ranking</button>
+    <button class="nlater" type="button">Agora não, só quero ver o mapa</button>
     <p class="nfoot">Avatar, cor e frase você muda depois em Social › Perfil.</p></form>`;
   nickDlg = d;
   // o resto do app fica parado até ter um nick (o aviso do topo continua falando)
@@ -4582,6 +4617,9 @@ function askNick() {
   document.body.appendChild(d);
   const form = d.querySelector('form'), inp = d.querySelector('#nickIn'), code = d.querySelector('#nickCode'), av = d.querySelector('.ava'), go = d.querySelector('.act'), err = d.querySelector('.err');
   const say = (t) => { err.textContent = t; };
+  const later = () => { if (inRoomNow()) return; nickClose(); };
+  d.querySelector('.nlater').onclick = () => { later(); closeGalera(); };
+  d.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); later(); } });
   nickRoomLine();
   inp.addEventListener('input', () => {
     const v = clampStr(inp.value, 24);
@@ -4590,13 +4628,14 @@ function askNick() {
     say(v.length === 1 ? 'Pelo menos 2 letras.' : '');
   });
   av.addEventListener('click', () => { me.cor = COLORS[(COLORS.indexOf(me.cor) + 1) % COLORS.length]; av.style.setProperty('--c', me.cor); saveMe(); });
-  form.addEventListener('submit', (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const v = clampStr(inp.value, 24);
     if (!nickOk(v)) { say('O nick precisa de pelo menos 2 letras.'); inp.focus(); return; }
     if (nickTaken(v)) { say('Já tem alguém com esse nick na sala. Escolha outro.'); inp.focus(); return; }
     let inv = null;
-    const raw = code.value.trim(), inRoom = !!(sala && !sala.auto);
+    const raw = code.value.trim(), inRoom = inRoomNow();
+    if (!raw && !inRoom && d.dataset.code === '1') { say('Cole aqui o link ou o código que seu amigo mandou.'); code.focus(); return; }
     if (raw && !inRoom) {
       inv = readCode(raw);
       if (!inv) { say('Não reconheci esse link ou código. Confira, ou deixe em branco.'); code.focus(); return; }
@@ -4605,8 +4644,8 @@ function askNick() {
     saveMe();
     nickClose();
     if (sheet.classList.contains('open')) render();
-    if (inv) { if (inv.link) importPayload(inv.link); else gotInvite({ k: 's', code: inv.code, g: '', de: '' }); return; }
-    publishMe();
+    if (inv) { if (inv.link) await importPayload(inv.link); else gotInvite({ k: 's', code: inv.code, g: '', de: '' }); setTimeout(gotNick, 600); return; }
+    gotNick(); publishMe(); renderPill();
     if (inRoom) { openGalera('social'); A.toast(`Boa, ${v}! Você já aparece no ranking da galera.`); }
     else A.toast(`Boa, ${v}! Para juntar a galera no mesmo ranking, mande o convite em Social.`);
   });
@@ -4629,9 +4668,10 @@ function boot() {
   setInterval(weekTick, 60000);
   renderPill();
   ensureSala();
-  if (sala) liveStart();
+  // visitante sem nick não conecta em servidor nenhum: a sala só começa quando a pessoa quer um ranking
+  if (sala && !inFrame) { if (me.nome || inRoomNow()) liveStart(); else loadCache(); }
   handleHash();
-  askNick();
+  if (inRoomNow()) askNick();
   A.requestDraw();
 }
 ident.ready = initIdent().catch(() => {});

@@ -1,7 +1,28 @@
 /* Versão instalável (GitHub Pages): instalar como app e guardar o mapa para usar sem internet. */
 (() => {
   'use strict';
-  if (window.top !== window || !('serviceWorker' in navigator) || !window.isSecureContext) return;
+  if (window.top !== window) return;
+  // link aberto dentro do Instagram, do TikTok ou do Facebook: esse navegador não instala o app e guarda o progresso separado do Safari/Chrome
+  const inApp = ((u) => (/Instagram/i.test(u) ? 'Instagram' : /TikTok|BytedanceWebview|musical_ly/i.test(u) ? 'TikTok' : /FBAN|FBAV|FB_IAB/i.test(u) ? 'Facebook' : ''))(navigator.userAgent);
+  const realBrowser = /android/i.test(navigator.userAgent) ? 'Chrome' : 'Safari';
+  if (inApp) {
+    const tip = () => { const b = document.getElementById('appBox'); if (b) b.innerHTML = `<div class="appbox"><h3>App no celular</h3><p>Você está no navegador do ${inApp}. Para instalar e guardar seu progresso de verdade, toque nos três pontinhos e escolha abrir no navegador (<b>${realBrowser}</b>).</p></div>`; };
+    const st = document.createElement('style');
+    st.textContent = '.appbox{margin:2px 0 14px;padding:14px 14px 12px;border-radius:16px;background:linear-gradient(135deg,rgba(34,230,255,.08),rgba(177,76,255,.08));box-shadow:inset 0 0 0 1px rgba(34,230,255,.28)}.appbox h3{margin:0 0 4px;font:400 18px/1.2 Righteous,Archivo,system-ui,sans-serif}.appbox p{margin:6px 0;font-size:14px;line-height:1.45;color:#d8c9ee}.appbox p b{color:#fff}';
+    document.head.appendChild(st);
+    document.addEventListener('leonida:options', tip);
+    window.__installHint = () => '';
+    // na primeira coisa marcada, avisa uma vez
+    document.addEventListener('leonida:found', (e) => {
+      let told = 1; try { told = localStorage.getItem('leonida:inapp'); } catch (e2) { /* sem armazenamento */ }
+      if (told || !(e.detail && e.detail.on)) return;
+      try { localStorage.setItem('leonida:inapp', '1'); } catch (e2) { /* sem armazenamento */ }
+      setTimeout(() => { const L = window.LEONIDA; if (L && L.toast) L.toast(`Você está no navegador do ${inApp}. Para não perder o que marcar, toque nos três pontinhos e abra no ${realBrowser}.`); }, 2600);
+    });
+    if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => { /* sem modo offline */ });
+    return;
+  }
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
 
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
