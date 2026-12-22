@@ -1107,7 +1107,8 @@ body.tapmode #platTop,body.geobar #platTop{opacity:0;pointer-events:none}
 #trofFx{--g:#ffa46b;position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:65;display:flex;align-items:center;gap:11px;width:min(410px,calc(100vw - 20px));padding:9px 10px 9px 11px;border-radius:21px;color:#fff;background:linear-gradient(110deg,#2b1552,#140823 72%);box-shadow:0 14px 38px rgba(4,0,14,.8),inset 0 0 0 1.5px var(--g),0 0 26px color-mix(in srgb,var(--g) 45%,transparent);transform:translateX(-50%);animation:tfin .6s cubic-bezier(.2,1.2,.35,1) both}
 #trofFx.gP{--g:#d7def5}
 #trofFx.gO{--g:#ffd23f}
-#trofFx.out{opacity:0;transform:translate(-50%,-26px);transition:opacity .28s,transform .28s;animation:none}
+#trofFx.out{animation:trofsai .28s ease-in both}
+@keyframes trofsai{to{opacity:0;transform:translate(-50%,-30px)}}
 #trofFx .cp{position:relative;flex:none;width:54px;height:54px;display:grid;place-items:center;border-radius:15px;overflow:hidden;background:rgba(255,255,255,.07)}
 #trofFx .cp .tro{width:44px;height:44px;animation:tfcup .8s cubic-bezier(.2,1.4,.35,1) .16s both}
 #trofFx .cp i{position:absolute;top:0;bottom:0;left:0;width:36%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);animation:shine .9s ease-out .6s both}
@@ -1121,7 +1122,8 @@ body.tapmode #platTop,body.geobar #platTop{opacity:0;pointer-events:none}
 @keyframes tfcup{0%{transform:scale(.2) rotate(-25deg)}60%{transform:scale(1.12) rotate(5deg)}100%{transform:none}}
 /* a festa da platina */
 #platFx{position:fixed;inset:0;z-index:70;display:grid;overflow:auto;overscroll-behavior:contain;padding:calc(env(safe-area-inset-top,0px) + 18px) 18px calc(env(safe-area-inset-bottom,0px) + 18px);text-align:center;color:#fff;background:radial-gradient(circle at 50% 34%,#3a3fae 0,#1d1058 34%,#0c0420 74%);animation:nickin .35s ease-out both}
-#platFx.out{opacity:0;transition:opacity .35s;pointer-events:none}
+#platFx.out{animation:some .35s ease-out both;pointer-events:none}
+@keyframes some{to{opacity:0}}
 #platFx .in{position:relative;margin:auto;width:min(420px,100%)}
 #platFx .cena{position:fixed;left:50%;bottom:-92px;width:max(100%,820px);height:auto;transform:translateX(-50%);opacity:.5;pointer-events:none;-webkit-mask:linear-gradient(transparent 8%,#000 52%);mask:linear-gradient(transparent 8%,#000 52%)}
 #platFx .cup{position:relative;width:200px;height:200px;margin:26px auto 14px;display:grid;place-items:center}
@@ -1192,7 +1194,7 @@ body.tapmode #platTop,body.geobar #platTop{opacity:0;pointer-events:none}
 .gnote.lockn{color:#bfeee0}
 /* primeira vez: escolher o nick */
 #nick{position:fixed;inset:0;z-index:60;display:grid;place-items:start center;overflow-y:auto;overscroll-behavior:contain;padding:max(calc(env(safe-area-inset-top,0px) + 20px),9vh) 18px 24px;background:rgba(8,3,20,.8);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);animation:nickin .35s ease both}
-#nick.out{opacity:0;transition:opacity .25s;pointer-events:none}
+#nick.out{animation:some .25s ease-out both;pointer-events:none}
 #nick form{width:min(400px,100%);background:var(--panel);border-radius:22px;padding:24px 20px 16px;box-shadow:var(--sh),0 0 44px rgba(255,42,109,.28);text-align:center;animation:nickup .45s cubic-bezier(.2,.9,.3,1.15) both}
 #nick .script{font:400 30px/1 Yellowtail,cursive;color:#ff6fae;text-shadow:0 0 6px #ff2a6d,0 0 22px #ff2a6d;transform:rotate(-5deg);margin-bottom:2px}
 #nick h2{margin:0;font:400 30px/1.15 var(--disp);letter-spacing:.5px;background:linear-gradient(180deg,#fff 0%,#ffd1e6 45%,#ff5c9d 62%,#a43bff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(255,42,109,.45))}

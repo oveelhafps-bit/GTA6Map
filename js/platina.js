@@ -346,12 +346,13 @@ function festa() {
     <div class="acts"><button class="act primary" data-f="share">${icon('share-2')}Mandar para os amigos</button><button class="act" data-f="ok">${icon('check')}Pôr no começo do site</button></div></div>`;
   const cena = document.querySelector('#load svg.scene'); if (cena) { const c = cena.cloneNode(true); c.setAttribute('class', 'cena'); el.prepend(c); }
   document.body.appendChild(el);
-  const burst = (x, y, n) => A.confetti(innerWidth * x, innerHeight * y, { n, power: 12, colors: ['#ffffff', '#9fe8ff', '#7db4ff', '#a48bff', '#ff2a6d', '#ffd23f'] });
+  const frente = (z) => { const c = document.getElementById('fxCanvas'); if (c) c.style.zIndex = z; }; // o confete passa na frente da festa
+  const burst = (x, y, n) => { A.confetti(innerWidth * x, innerHeight * y, { n, power: 12, colors: ['#ffffff', '#9fe8ff', '#7db4ff', '#a48bff', '#ff2a6d', '#ffd23f'] }); frente(75); };
   if (!REDUCED) [[0.5, 0.42, 90, 500], [0.2, 0.55, 50, 1000], [0.8, 0.55, 50, 1250], [0.5, 0.36, 80, 2000]].forEach(([x, y, n, ms]) => setTimeout(() => { if (festaEl === el) burst(x, y, n); }, ms));
   const inp = el.querySelector('input');
   const keep = () => { if (inp && inp.value.trim()) { S.nm = inp.value.replace(/[<>]/g, '').trim().slice(0, 24); save(); } };
   if (inp) inp.addEventListener('change', keep);
-  const bye = () => { if (festaEl !== el) return; keep(); festaEl = null; el.classList.add('out'); setTimeout(() => el.remove(), REDUCED ? 0 : 380); renderTop(true); };
+  const bye = () => { if (festaEl !== el) return; keep(); festaEl = null; el.classList.add('out'); setTimeout(() => { el.remove(); if (!festaEl) frente(''); }, REDUCED ? 0 : 380); renderTop(true); };
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-f]'); if (!b) return;
     keep();
