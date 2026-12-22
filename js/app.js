@@ -99,7 +99,7 @@ function clampView() {
 // De longe o mapa é plano. De perto, com o 3D ligado, a câmera inclina e pode girar:
 // pt() leva um ponto do mundo para a tela; ground() diz que ponto do chão está num pixel. No modo plano dão o mesmo que sx/sy e wx/wy.
 const RAD = Math.PI / 180, S3A = 0.55, S3B = 1.0, MAXS3 = 11, PITCH = 52 * RAD;
-const D3 = { api: null, st: '', k: 0, pitch: PITCH, brg: 0, last: 0, sel: -1, flt: 0, q: 2, dirty: true, dts: [], hold: null };
+const D3 = { api: null, st: '', k: 0, pitch: PITCH, brg: 0, last: 0, sel: -1, flt: 0, q: 2, qm: store.get('leonida:q3', 1.7), qt: 0, f0: 0, dirty: true, dts: [], hold: null };
 const CAM = { t: 0, cp: 1, sp: 0, cb: 1, sb: 0, f: 1, D: 1, s: 1 };
 const clamp01 = (t) => Math.max(0, Math.min(1, t)), smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 const d3Wanted = () => prefs.d3 !== false && !!D3.api && D3.api.state !== 'none' && D3.api.state !== 'lost' && D3.api.state !== 'erro' && !API.noLabels;
@@ -265,7 +265,7 @@ function frame(now) {
   raf = 0;
   if (anim && stepAnim(now)) anim = null;
   draw(now);
-  if (three && (gest || anim)) { if (D3.f0 && now - D3.f0 < 200) { D3.dts.push(now - D3.f0); if (D3.dts.length > 45) { D3.dts.sort((a, b) => a - b); const m = D3.dts[22]; D3.dts.length = 0; if (m > 30 && D3.q > 1) D3.q = Math.max(1, D3.q - 0.4); } } D3.f0 = now; } else D3.f0 = 0;
+  pace3(now);
   if (anim || (sel >= 0 && now - selT0 < PULSE_MS) || now - popT0 < POP_MS) requestDraw();
   saveViewSoon();
 }
@@ -353,7 +353,7 @@ const packs = new Map();
 function packTile(L, tx, ty) {
   const nm = L + '_' + tx;
   if (!packs.has(nm)) packs.set(nm, fetch(`${TILE_DIR}/pack/${nm}.bin`).then((r) => { if (!r.ok) throw new Error('pacote'); return r.arrayBuffer(); }).catch((e) => { packs.delete(nm); throw e; }));
-  return packs.get(nm).then((buf) => { const [o, n] = TI.pack[nm][ty]; const u = URL.createObjectURL(new Blob([buf.slice(o, o + n)], { type: 'image/webp' })); setTimeout(() => URL.revokeObjectURL(u), 20000); return u; });
+  return packs.get(nm).then((buf) => { const [o, n] = TI.pack[nm][ty], b = new Blob([buf.slice(o, o + n)], { type: 'image/webp' }), u = URL.createObjectURL(b); setTimeout(() => URL.revokeObjectURL(u), 20000); return [u, b]; });
 }
 function getTile(L, tx, ty, load) {
   const key = L + '/' + tx + '_' + ty;
@@ -368,7 +368,7 @@ function getTile(L, tx, ty, load) {
       if (img.decode) img.decode().then(done, done); else done();
     };
     img.onerror = () => { t.err = true; };
-    if (TI.pack) packTile(L, tx, ty).then((u) => { img.src = u; }, () => { t.err = true; });
+    if (TI.pack) packTile(L, tx, ty).then(([u, b]) => { t.blob = b; img.src = u; }, () => { t.err = true; });
     else img.src = `${TILE_DIR}/${L}/${tx}_${ty}.webp`;
   }
   return t;
@@ -1110,9 +1110,9 @@ function badgeSpr(o, lv) {
 }
 const pos3 = new Map();      // pino dentro de prédio -> onde ele aparece na tela
 function badges(L, x0, y0, x1, y1) {
-  const A = D3.api, Q = [], s = view.s;
+  const A = D3.api, Q = [], s = view.s, mv = !!(anim || gest);
   for (const o of A.inter) {
-    if (!o.on || o.j === D3.sel || o.x < x0 || o.x > x1 || o.y < y0 || o.y > y1) { o.lv = 0; continue; }
+    if (!o.on || o.j === D3.sel || o.x < x0 || o.x > x1 || o.y < y0 || o.y > y1) { o.lv = 0; o.hf = undefined; continue; }
     const q = pt(o.x, o.y, o.h * A.rise(o.hi, CAM.t)), k = q[2] / s;
     if (k < 0.4 || q[0] < -40 || q[0] > W + 40 || q[1] < 20 || q[1] > H + 50) { o.lv = 0; continue; }
     Q.push({ o, x: q[0], y: q[1], k, lv: 0, r: null, sp: null, w: (o.lv ? 2.2 : 0) + Math.min(4, o.left) * 0.8 + (o.nm ? 0.4 : 0) + Math.min(1.2, k) * 2 });
@@ -1121,7 +1121,8 @@ function badges(L, x0, y0, x1, y1) {
   const bx = (L.free || []).concat(show3s.box ? [show3s.box] : []);      // nem em cima do prédio aberto, nem atrás da legenda
   for (const q of Q) {
     const o = q.o, n = o.vis.length, sc = q.sc = Math.max(0.74, Math.min(1.08, 0.8 + 0.3 * (q.k - 0.6)));
-    q.hid = CAM.t > 0.4 && A.hidden(o.x, o.y, o.h + 0.5, o);
+    if (!mv || o.hf === undefined || (frameNo + o.j) % 7 === 0) { o.hf = 1; o.hq = CAM.t > 0.4 && A.hidden(o.x, o.y, o.h + 0.5, o); }
+    q.hid = o.hq;
     if (!q.hid && q.k > 0.55) for (let lv = s >= 1.9 && o.short ? 3 : s >= 1.1 && n > 1 ? 2 : 1; lv > 0; lv--) {
       const sp = badgeSpr(o, lv), w = sp.w * sc, h = sp.h * sc, y = q.y - 10 * sc, r = [q.x - w / 2, y - h, q.x + w / 2, y];
       if (bx.some((p) => r[0] < p[2] && r[2] > p[0] && r[1] < p[3] && r[3] > p[1])) continue;
@@ -1177,6 +1178,15 @@ function insidePins(o) {
   }
   return P;
 }
+const nmSpr = new Map();
+function nameSpr(i) {
+  let sp = nmSpr.get(i); if (sp && sp.d === DPR) return sp;
+  let t = nameOf(i); if (t.length > 22) t = t.slice(0, 21).trimEnd() + '…';
+  const c = document.createElement('canvas'), g = c.getContext('2d'), F = '650 12px Archivo, system-ui, sans-serif'; g.font = F;
+  const w = g.measureText(t).width, cw = Math.ceil(w + 8); c.width = Math.ceil(cw * DPR); c.height = Math.ceil(24 * DPR); g.scale(DPR, DPR);
+  g.font = F; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(16,5,30,.9)'; g.strokeText(t, 4, 12.5); g.fillStyle = '#fff'; g.fillText(t, 4, 12.5);
+  sp = { c, w, cw, d: DPR }; if (nmSpr.size > 300) nmSpr.clear(); nmSpr.set(i, sp); return sp;
+}
 function drawInside(L) {
   const P = L.in; if (!P) return;
   for (const p of P) {
@@ -1188,15 +1198,13 @@ function drawInside(L) {
   for (const p of P) if (p.i !== sel) putPin(p.i, p.x, p.y, false);
   // com poucos itens e bem de perto, o nome ao lado
   if (P.length > 9 || view.s < 1.6) return;
-  ctx.font = '650 12px Archivo, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   const used = P.map((p) => [p.x - 15, p.y - 15, p.x + 15, p.y + 15]);
   for (const p of P) {
-    let t = nameOf(p.i); if (t.length > 22) t = t.slice(0, 21).trimEnd() + '…';
-    const w = ctx.measureText(t).width, dx = p.i === sel ? 24 : 18;
+    const sp = nameSpr(p.i), w = sp.w, dx = p.i === sel ? 24 : 18;
     for (const sd of p.x > W * 0.55 ? [-1, 1] : [1, -1]) {
       const x = p.x + sd * dx, r = sd > 0 ? [x, p.y - 8, x + w, p.y + 8] : [x - w, p.y - 8, x, p.y + 8];
       if (r[0] < 4 || r[2] > W - 4 || used.some((u) => r[0] < u[2] && r[2] > u[0] && r[1] < u[3] && r[3] > u[1])) continue;
-      used.push(r); ctx.textAlign = sd > 0 ? 'left' : 'right'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(16,5,30,.9)'; ctx.strokeText(t, x, p.y); ctx.fillStyle = '#fff'; ctx.fillText(t, x, p.y); break;
+      used.push(r); ctx.drawImage(sp.c, Math.round((r[0] - 4) * DPR) / DPR, Math.round((p.y - 12) * DPR) / DPR, sp.cw, 24); break;
     }
   }
 }
@@ -1340,6 +1348,25 @@ function draw(now = performance.now()) {
   for (const ly of LAYERS) if (ly.over) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.over(ctx, now, hits); }
 }
 // mostra ou esconde as telas do 3D, a bússola e a legenda
+// Resolução do 3D. Em movimento ela cai se o aparelho não acompanha (e fica guardada para a próxima vez); parado, o quadro final sai nítido.
+function pace3(now) {
+  const mv = !!(gest || anim);
+  if (!three) { D3.f0 = 0; return; }
+  if (mv) {
+    if (D3.f0 && now - D3.f0 < 200) {
+      D3.dts.push(now - D3.f0);
+      if (D3.dts.length >= 16) {
+        const L = D3.dts.sort((a, b) => a - b).slice(0, 13), m = L.reduce((a, v) => a + v, 0) / L.length; D3.dts = [];      // sem os 3 piores: engasgo solto não conta
+        const lo = DPR >= 1.5 ? 1 : 0.7;
+        if (m > 19.5 && D3.qm > lo) { D3.qm = Math.max(lo, D3.qm * (m > 34 ? 0.72 : 0.85)); store.set('leonida:q3', +D3.qm.toFixed(2)); }
+      }
+    }
+    D3.f0 = now; D3.q = Math.min(D3.qm, DPR); clearTimeout(D3.qt); D3.qt = 0;
+  } else {
+    D3.f0 = 0; D3.dts = [];
+    if (D3.q < Math.min(2, DPR) && !D3.qt && !D3.api.slow) D3.qt = setTimeout(() => { D3.qt = 0; if (gest || anim) return; D3.q = Math.min(2, DPR); requestDraw(); }, 140);
+  }
+}
 const show3s = { on: null, op: -1, brg: 99, leg: null, box: null };
 function show3(on) {
   const g = $('gl'), op = on ? Math.round(Math.min(1, CAM.t * 8) * 100) / 100 : 0, st = show3s;
@@ -2429,7 +2456,7 @@ function d3Loaded() {
 }
 D3.api = window.LEONIDA_D3 ? window.LEONIDA_D3({
   cv: $('gl'), WORLD, WATER, fetchJSON, loadVias, requestDraw, themeNow, themeColor, eye, ground, tileSrc, roads: roads3, onLoad: d3Loaded, idx: (id) => IDX.get(id), at: (i) => [PX[i], PY[i]],
-  getTile(L, tx, ty, load) { const t = getTile(L, tx, ty, load); if (t) t.last = frameNo; return t; }, force: !!window.LEONIDA_GL,
+  getTile(L, tx, ty, load) { const t = getTile(L, tx, ty, load); if (t) t.last = frameNo; return t; }, moving: () => !!(gest || anim), force: !!window.LEONIDA_GL,
   get W() { return W; }, get H() { return H; }, get DPR() { return DPR; }, get TI() { return TI; }, get vias() { return VIAS; },
 }) : null;
 
@@ -2518,7 +2545,7 @@ function toggle3D(on) {
   toast(prefs.d3 ? 'Prédios em 3D ligados: chegue perto para ver' : 'Prédios em 3D desligados');
   requestDraw();
 }
-function mark3() { const b = $('b3d'), no = !D3.api || D3.api.state === 'none'; b.setAttribute('aria-pressed', String(prefs.d3 !== false && !no)); b.classList.toggle('no', no); if (D3.api && D3.api.slow) D3.q = 1; }
+function mark3() { const b = $('b3d'), no = !D3.api || D3.api.state === 'none'; b.setAttribute('aria-pressed', String(prefs.d3 !== false && !no)); b.classList.toggle('no', no); if (D3.api && D3.api.slow) D3.q = D3.qm = 1; }
 $('b3d').onclick = () => {
   if (!D3.api || D3.api.state === 'none') {                              // sem aceleração de vídeo: tenta assim mesmo e avisa
     (D3.api ? D3.api.force() : Promise.resolve(false)).then((ok) => {

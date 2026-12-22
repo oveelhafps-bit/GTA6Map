@@ -7,7 +7,7 @@ window.LEONIDA_D3 = (I) => {
   let gl = null, PG = null, state = 'off', data = null, loading = null, frame = 0, budget = 0;
   let blk = [], inter = [], cells = new Map(), pump = new Map(), ofPin = new Map(), stTex = null, stArr = null, stDirty = false;
   let quad = null, xr = null, groundOk = false, info = {};
-  const CELL = 400, MAXTEX = 15;
+  const CELL = 400, MAXTEX = 18;
 
   // ------------------------------------------------------------------ programas
   const HEAD = `#version 300 es
@@ -33,27 +33,27 @@ float zOf(float z, float tp, int id) { return (tp < .002 ? min(z, uCap) : z)*ris
   const SRC = {
     tile: [HEAD + `in vec2 aQ; uniform vec4 uR; out vec2 vT, vW; out float vE;
 void main() { vec2 p = vec2(uR.x + aQ.x*uR.z, uR.y - aQ.y*uR.w); vT = aQ; vW = p; gl_Position = proj(vec3(p, 0.)); vE = gl_Position.w; }`,
-    FHEAD + `in vec2 vT, vW; in float vE; uniform sampler2D uX; uniform vec3 uGrid;
-float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(hs(vec3(i, 1.)), hs(vec3(i + vec2(1, 0), 1.)), f.x), mix(hs(vec3(i + vec2(0, 1), 1.)), hs(vec3(i + vec2(1, 1), 1.)), f.x), f.y); }
+    FHEAD + `in vec2 vT, vW; in float vE; uniform sampler2D uX, uNo; uniform vec3 uGrid;
 void main() { vec3 c = texture(uX, vT).rgb; float k = uF/vE;
-  float n = smoothstep(1.4, 3.5, k); if (n > 0.) c *= 1. + n*((vn(vW*.55) - .5)*.12 + (vn(vW*2.3) - .5)*.10*smoothstep(3., 7., k));
+  float n = smoothstep(1.4, 3.5, k); if (n > 0.) c *= 1. + n*(texture(uNo, vW*.0043).r - .5)*.26;
   float g = smoothstep(2.2, 5., k); if (g > 0.) { vec2 q = abs(fract(vW/10. - .5) - .5)*10., w = fwidth(vW)*.8 + .02; vec2 l = 1. - smoothstep(w, w*2., q); c += uGrid*max(l.x, l.y)*g*.10; }
   o = vec4(fog(c, vE), 1.); }`],
-    road: [HEAD + `in vec2 aQ; in vec4 aS; in vec3 aI; uniform float uMin[7]; uniform float uPx, uPass; out vec2 vL; out float vN, vH, vS, vE; flat out int vC;
+    road: [HEAD + `in vec2 aQ; in vec4 aS; in vec3 aI; in vec2 aE; uniform float uMin[7]; uniform float uPx, uPass; out vec2 vL; out float vN, vH, vS, vE; flat out int vC;
 void main() { vec2 a = aS.xy, b = aS.zw, d = b - a; float L = max(length(d), .001); vec2 t = d/L, n = vec2(-t.y, t.x); int c = int(aI.y + .5);
-  float h = max(aI.x, uMin[c]*.5/uPx), x = uPass > 1.5 ? 0. : h + 1. + 1.5/uPx, y = uPass > 1.5 ? .5 + 1.5/uPx : x;
-  vL = vec2(aQ.x*(L*.5 + x) + L*.5, aQ.y*y); vN = L; vH = h; vS = aI.z; vC = c;
-  gl_Position = (uPass > 1.5 && (c < 2 || aI.x < 3.)) || (uPass < .5 && c < 2 && uPx < .62) ? vec4(2., 2., 2., 1.) : proj(vec3((a + b)*.5 + t*aQ.x*(L*.5 + x) + n*aQ.y*y, 0.)); vE = gl_Position.w; }`,
+  float h = max(aI.x, uMin[c]*.5/uPx), m = .8 + 1.2/uPx, y = uPass > 1.5 ? .5 + 1.5/uPx : h + m;
+  float x = uPass > 1.5 ? step(0., aQ.x)*L : aQ.x < 0. ? -(aE.x*h + m) : L + aE.y*h + m;
+  vL = vec2(x, aQ.y*y); vN = L; vH = h; vS = aI.z; vC = c;
+  gl_Position = (uPass > 1.5 && (c < 2 || aI.x < 3.)) || (uPass < .5 && c < 2 && uPx < .62) ? vec4(2., 2., 2., 1.) : proj(vec3(a + t*x + n*aQ.y*y, 0.)); vE = gl_Position.w; }`,
     FHEAD + `in vec2 vL; in float vN, vH, vS, vE; flat in int vC; uniform vec3 uCol[7]; uniform float uPx, uPass, uAl;
 void main() { float e = min(1.3, 1.6/uPx), a; float px = uF/vE*uDpr;
   if (uPass > 1.5) { float w = max(.2, .45/uPx), aw = .75/px; a = 1. - smoothstep(w - aw, w + aw, abs(vL.y)); float s = fract((vS + vL.x)/10.)*10.; a *= smoothstep(0., .3, s)*(1. - smoothstep(3.8, 4.1, s)); if (vC == 6) a = 0.; }
   else { float d = length(vec2(vL.x - clamp(vL.x, 0., vN), vL.y)), r = uPass < .5 ? vH + e*.3 : max(vH - e*.5, vH*.4), aw = clamp(fwidth(d)*.8, .3/px, 1.5); a = 1. - smoothstep(r - aw, r + aw, d); }
   if (a < .01) discard; o = vec4(fog(uCol[vC], vE), a*uAl); }`],
-    glow: [HEAD + STATE + `in vec2 aQ; in vec4 aO; in float aH; out vec2 vL; flat out float vT, vN; out float vE;
-void main() { vec4 s = stOf(int(aH + .5)); vec2 d = aO.zw - aO.xy; float L = max(length(d), .01), r = 15.; vec2 t = d/L; vN = L; vT = s.x*255.; vL = vec2(aQ.x*(L*.5 + r) + L*.5, aQ.y*r);
-  gl_Position = s.x < .002 ? vec4(2., 2., 2., 1.) : proj(vec3(aO.xy + t*vL.x + vec2(-t.y, t.x)*vL.y, 0.)); vE = gl_Position.w; }`,
-    FHEAD + `in vec2 vL; flat in float vT, vN; in float vE; uniform vec3 uType[6]; uniform float uT;
-void main() { float d = length(vec2(vL.x - clamp(vL.x, 0., vN), vL.y)), a = (.16*(1. - smoothstep(6., 15., d)) + .52*exp(-d/2.6))*(1. - smoothstep(10., 15., d));
+    glow: [HEAD + STATE + `in vec4 aO; in float aH; out vec2 vL; flat out float vT; out float vE;
+void main() { vec4 s = stOf(int(aH + .5)); vT = s.x*255.; vL = aO.zw;
+  gl_Position = s.x < .002 ? vec4(2., 2., 2., 1.) : proj(vec3(aO.xy + aO.zw*11., 0.)); vE = gl_Position.w; }`,
+    FHEAD + `in vec2 vL; flat in float vT; in float vE; uniform vec3 uType[6]; uniform float uT;
+void main() { float d = min(1., length(vL)), f = 1. - d, a = f*f*(.17 + .50*f*f*f);
   o = vec4(uType[int(vT + .5)]*a*uT*(1. - smoothstep(uFogR.x, uFogR.y, vE)), 0.); }`],
     bld: [HEAD + STATE + `in vec3 aP; in vec2 aU; in vec4 aN; in uint aI; uniform int uOnly; out vec3 vW; out vec2 vU; out vec3 vN; out float vE; flat out int vR, vI; flat out vec4 vS;
 void main() { int id = int(aI); vec4 s = stOf(id); vS = s; vI = id; vR = int(aN.w*127. + .5); vU = aU; vN = aN.xyz; vW = vec3(aP.xy, aP.z < 0. ? aP.z : zOf(aP.z, s.x, id));
@@ -61,7 +61,7 @@ void main() { int id = int(aI); vec4 s = stOf(id); vS = s; vI = id; vR = int(aN.
     FHEAD + `in vec3 vW; in vec2 vU; in vec3 vN; in float vE; flat in int vR, vI; flat in vec4 vS;
 uniform vec3 uType[6], uWall[2], uRoof[2], uWin[4], uDark; uniform float uX;
 void main() {
-  if (uX < .5 && vE < uD*.34 && bay(gl_FragCoord.xy) > (vE/uD - .2)*7.) discard;
+  //PERTO
   int tp = int(vS.x*255. + .5); bool on = tp > 0; vec3 tc = uType[tp], n = normalize(vN); int b = on ? 0 : 1;
   float li = .60 + .42*max(dot(n, vec3(-.52, .46, .72)), 0.) + .10*dot(n.xy, vec2(-.7, .7));
   vec3 c, e = vec3(0.); float z = vW.z, seed = float(vI);
@@ -99,7 +99,8 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
   else { float c = 1. - smoothstep(.12, .34, d), g = pow(1. - d, 2.2)*.40*uAdd; vec3 t = uType[tp]; float k = min(1., .35 + vK*.65); o = vec4((mix(t, vec3(1.), .22)*c + t*g*(1. - c))*vK, c*k); }
   o *= 1. - smoothstep(uFogR.x, uFogR.y, vE); if (vE < uD*.34) o *= smoothstep(.2, .34, vE/uD); }`],
   };
-  const ATT = { aQ: 0, aS: 1, aI: 2, aO: 1, aH: 2, aP: 0, aU: 1, aN: 2, aA: 1, aB: 2, aC: 3 };
+  SRC.bldp = [SRC.bld[0], SRC.bld[1].replace('//PERTO', 'if (vE < uD*.34 && bay(gl_FragCoord.xy) > (vE/uD - .2)*7.) discard;')];      // torre colada na câmera: some aos poucos
+  const ATT = { aE: 3, aQ: 0, aS: 1, aI: 2, aO: 1, aH: 2, aP: 0, aU: 1, aN: 2, aA: 1, aB: 2, aC: 3 };
   function program(name, [vs, fs]) {
     const p = gl.createProgram();
     for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
@@ -107,7 +108,7 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
       if (!gl.getShaderParameter(h, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(name + ': ' + gl.getShaderInfoLog(h));
       gl.attachShader(p, h);
     }
-    const loc = name === 'bld' ? { aP: 0, aU: 1, aN: 2, aI: 3 } : ATT;
+    const loc = name.startsWith('bld') ? { aP: 0, aU: 1, aN: 2, aI: 3 } : name === 'glow' ? { aO: 0, aH: 1 } : ATT;
     for (const a in loc) if (new RegExp('in \\w+ [^;]*\\b' + a + '\\b').test(vs)) gl.bindAttribLocation(p, loc[a], a);
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(name + ': ' + gl.getProgramInfoLog(p));
@@ -120,7 +121,7 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
     if (state === 'lost') return false;
     if (gl) return true;
     try {
-      const opt = { alpha: true, premultipliedAlpha: true, antialias: !slow, depth: true, stencil: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !I.force && !slow };
+      const opt = { alpha: true, premultipliedAlpha: true, antialias: !slow && I.DPR < 1.9, depth: true, stencil: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !I.force && !slow };
       gl = cv.getContext('webgl2', opt);
       if (!gl) { state = 'none'; return false; }
       setup();
@@ -139,12 +140,23 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
     quad = { c01: buf(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1])), c11: buf(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1])) };
     quad.tile = vao(() => attr(0, quad.c01, 2, 0));
     const an = gl.getExtension('EXT_texture_filter_anisotropic');
-    quad.an = an ? [an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT))] : null;
+    quad.an = an ? [an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT))] : null;
+    // ruído suave que se repete a cada 256 pontos, com duas escalas
+    const N = 256, z = new Uint8Array(N * N);
+    for (const [m, w] of [[32, 0.55], [128, 0.45]]) {
+      const R = new Float32Array(m * m); for (let k = 0; k < R.length; k++) R[k] = hash(k * 1.37 + m) * 255 * w;
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const x = i * m / N, y = j * m / N, a = Math.floor(x), b = Math.floor(y), a1 = (a + 1) % m, b1 = (b + 1) % m; let f = x - a, g = y - b; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g);
+        z[j * N + i] += (R[b * m + a] * (1 - f) + R[b * m + a1] * f) * (1 - g) + (R[b1 * m + a] * (1 - f) + R[b1 * m + a1] * f) * g;
+      }
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); quad.no = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, quad.no); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, z); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.activeTexture(gl.TEXTURE0);
     stTex = null; stDirty = true; xr = null;
   }
   cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); state = 'lost'; groundOk = false; I.requestDraw(); });
   cv.addEventListener('webglcontextrestored', () => {
-    for (const c of cells.values()) c.m = null;
+    for (const c of cells.values()) c.m = c.wip = null;
     for (const t of texs) { t.tex = null; t.th3 = undefined; }
     texs.clear(); state = 'off';
     try { setup(); state = data ? 'ok' : 'off'; } catch (e) { gl = null; state = 'none'; }
@@ -198,16 +210,20 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
   // o app diz, para cada prédio com interação: cor (0 apagado) e raio-x
   function setState(fn) {
     if (!stArr) return;
-    stArr.fill(0); ghosts = [];
+    stArr.fill(0); ghosts = []; gK = '';
     for (const o of inter) { const [tp, x] = fn(o); for (const k of o.parts) { stArr[k * 4] = tp; stArr[k * 4 + 2] = x ? 255 : 0; stArr[k * 4 + 3] = 255; } }
     stDirty = true;
   }
   // o que está entre a câmera e o prédio escolhido fica quase transparente
   let ghosts = [];
+  let gT = 0, gK = '';
   function ghost(j) {
+    const k0 = [j, cam.x.toFixed(1), cam.y.toFixed(1), cam.s.toFixed(3), cam.sb.toFixed(3), cam.sp.toFixed(3)].join(), t0 = performance.now();
+    if (k0 === gK) return; if (t0 - gT < 95 && j === ghost.j) { I.requestDraw(); return; }
+    gK = k0; gT = t0; ghost.j = j;
     const o = inter[j], now = [];
     if (o && cam.t > 0.5) {
-      const e = I.eye(), P = blk[o.b].P, pts = []; for (let i = 0; i < P.length; i += Math.max(2, 2 * Math.floor(P.length / 16))) for (const z of [0.5, o.h * 0.5, o.h]) pts.push([P[i], P[i + 1], z]);
+      const e = I.eye(), P = blk[o.b].P, pts = []; for (let i = 0; i < P.length; i += Math.max(2, 2 * Math.round(P.length / 16))) for (const z of [0.5, o.h * 0.65]) pts.push([P[i], P[i + 1], z]);
       const m = Math.min(e[2], 200) * Math.hypot(e[0] - o.x, e[1] - o.y) / e[2], cx0 = Math.floor((Math.min(o.x0, e[0]) - 40) / CELL), cx1 = Math.floor((Math.max(o.x1, e[0]) + 40) / CELL), cy0 = Math.floor((Math.min(o.y0, e[1]) - 40) / CELL), cy1 = Math.floor((Math.max(o.y1, e[1]) + 40) / CELL);
       for (let a = cx0; a <= cx1; a++) for (let b = cy0; b <= cy1; b++) for (const k of (cells.get(a + '_' + b) || { b: [] }).b) {
         const B = blk[k]; if (B.j === j) continue;
@@ -369,15 +385,41 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
     const L = [...cells.values()].filter((c) => c.m); if (L.length <= 130) return;
     for (const c of L.sort((a, b) => a.tf - b.tf).slice(0, L.length - 100)) if (c.tf < frame - 1) { freeMesh(c.m); c.m = null; }
   }
-  function meshOf(c) {
+  // monta o quarteirão aos pedaços: para quando o tempo acaba e continua no quadro seguinte
+  function meshOf(c, until = Infinity) {
     if (c.m) return c.m;
-    const M = builder(); for (const k of c.b) addBlock(M, k);
-    c.m = upload(M);
-    // halo no chão em volta dos prédios com interação: um trecho por lado do contorno
+    const w = c.wip || (c.wip = { M: builder(), k: 0 }), M = w.M;
+    while (w.k < c.b.length) { addBlock(M, c.b[w.k++]); if (performance.now() > until) return null; }
+    c.wip = null; c.m = upload(M);
+    // halo no chão em volta dos prédios com interação: uma saia de luz que sai do contorno
     const O = [], H = [];
-    for (const k of c.b) { const b = blk[k], P = b.P, n = P.length / 2; if (b.j < 0 || b.main !== k) continue; for (let i = 0; i < n; i++) { const j = (i + 1) % n; O.push(P[i * 2], P[i * 2 + 1], P[j * 2], P[j * 2 + 1]); H.push(k); } }
-    if (H.length) { const o = buf(new Float32Array(O)), h = buf(new Float32Array(H)); c.m.gn = H.length; c.m.bufs.push(o, h); c.m.gv = vao(() => { attr(0, quad.c11, 2); attr(1, o, 4, 1); attr(2, h, 1, 1); }); }
+    for (const k of c.b) {
+      const b = blk[k], P = b.P, n = P.length / 2; if (b.j < 0 || b.main !== k) continue;
+      const N = []; for (let i = 0; i < n; i++) { const j = (i + 1) % n, x = P[j * 2] - P[i * 2], y = P[j * 2 + 1] - P[i * 2 + 1], l = Math.hypot(x, y) || 1; N.push([y / l, -x / l]); }
+      const v = (i, nx, ny) => { O.push(P[i * 2], P[i * 2 + 1], nx, ny); H.push(k); };
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, [ax, ay] = N[i], [bx, by] = N[j];
+        v(i, 0, 0); v(i, ax, ay); v(j, ax, ay); v(i, 0, 0); v(j, ax, ay); v(j, 0, 0);
+        if (ax * by - ay * bx > 0.05) { const l = Math.hypot(ax + bx, ay + by) || 1, mx = (ax + bx) / l, my = (ay + by) / l; v(j, 0, 0); v(j, ax, ay); v(j, mx, my); v(j, 0, 0); v(j, mx, my); v(j, bx, by); }      // quina para fora: fecha o leque
+      }
+    }
+    if (H.length) { const o = buf(new Float32Array(O)), h = buf(new Float32Array(H)); c.m.gn = H.length; c.m.bufs.push(o, h); c.m.gv = vao(() => { attr(0, o, 4); attr(1, h, 1); }); }
     return c.m;
+  }
+
+  // com o mapa parado, adianta os quarteirões em volta: quando a câmera gira ou anda, eles já estão prontos
+  let ahT = 0;
+  function ahead() {
+    if (ahT) return;
+    ahT = setTimeout(function go() {
+      ahT = 0; if (state !== 'ok' || !cam || cam.t < 0.3) return;
+      if (I.moving()) { ahT = setTimeout(go, 400); return; }
+      const R = Math.min(2200, cam.D * 1.9), L = [];
+      for (const c of cells.values()) if (!c.m) { const d = Math.hypot((c.x0 + c.x1) / 2 - cam.x, (c.y0 + c.y1) / 2 - cam.y); if (d < R) L.push([d, c]); }
+      if (!L.length) return;
+      L.sort((a, b) => a[0] - b[0]); const c = L[0][1]; if (meshOf(c, performance.now() + 4)) c.tf = frame;
+      ahT = setTimeout(go, 24);
+    }, 350);
   }
 
   // ------------------------------------------------------------------ chão e ruas
@@ -398,28 +440,34 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
     const th = I.themeNow();
     t.tf = frame;
     if (t.tex && t.th3 === th) return t.tex;
-    if (budget <= 0) { I.requestDraw(); return t.tex || null; }
-    const pic = I.tileSrc(t, lv, ty);
+    // a imagem é aberta em segundo plano e só depois sobe para a placa: assim girar e arrastar não engasgam
+    if (!th && BMP && groundOk && !t.bmp && !t.nob) {
+      // a partir do arquivo (e não da <img>), o navegador abre a imagem fora da linha principal
+      if (!t.bp) t.bp = (t.blob ? Promise.resolve(t.blob) : fetch(t.img.src).then((r) => r.blob())).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then((b) => { if (t.bp) t.bmp = b; else b.close(); I.requestDraw(); }, () => { t.nob = true; I.requestDraw(); });
+      return t.tex || null;
+    }
+    if (budget <= 0 || (groundOk && I.moving() && performance.now() - upT < 45)) { I.requestDraw(); return t.tex || null; }
+    const pic = !th && t.bmp ? t.bmp : I.tileSrc(t, lv, ty);
     if (!pic) return t.tex || null;
-    budget--;
+    budget--; upT = performance.now();
     if (!t.tex) { t.tex = gl.createTexture(); texs.add(t); }
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic); gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     if (quad.an) gl.texParameterf(gl.TEXTURE_2D, quad.an[0], quad.an[1]);
-    t.th3 = th;
+    t.th3 = th; if (t.bmp) { t.bmp.close(); t.bmp = t.bp = null; }
     return t.tex;
   }
-  const texs = new Set();
-  function dropTex(t) { if (t.tex) { if (gl && state !== 'lost') gl.deleteTexture(t.tex); t.tex = null; t.th3 = undefined; texs.delete(t); } }
+  const texs = new Set(), BMP = typeof createImageBitmap === 'function'; let upT = 0;
+  function dropTex(t) { if (t.bmp) { t.bmp.close(); t.bmp = null; } t.bp = null; if (t.tex) { if (gl && state !== 'lost') gl.deleteTexture(t.tex); t.tex = null; t.th3 = undefined; texs.delete(t); } }
   function visit(L, tx, ty, top) {                       // devolve se a área ficou coberta
     const TI = I.TI, lv = TI.levels[L]; if (!lv || !lv.set.has(tx + '_' + ty)) return false;
     const T = TI.tile * lv.res, x0 = I.WORLD.x0 + tx * T, y1 = I.WORLD.y1 - ty * T;
     if (!hitBox(x0, y1 - T, x0 + T, y1)) return true;
     const dep = Math.max(minDep, Math.min(depAt(x0, y1), depAt(x0 + T, y1), depAt(x0, y1 - T), depAt(x0 + T, y1 - T)));
     let ok = false;
-    if (L < top && cam.f / dep * I.DPR * lv.res > 1.45) { ok = true; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (!visit(L + 1, tx * 2 + a, ty * 2 + b, top)) ok = false; }
+    if (L < top && cam.f / dep * I.DPR * lv.res > 1.45 * (1 + 1.4 * Math.max(0, Math.min(1, (dep / cam.D - 1.15) / 0.8)))) { ok = true; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (!visit(L + 1, tx * 2 + a, ty * 2 + b, top)) ok = false; }
     if (ok) return true;
     const t = I.getTile(L, tx, ty, true); if (!t || !t.ok) return false;
     const tex = texOf(t, lv, ty); if (!tex) return false;
@@ -446,7 +494,15 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
   function roadVao(c, g) {                               // trechos de uma célula, separados por andar (rua, expressa, rodovia)
     if (!c.gl) {
       const S = c.seg, G = [[], [], []]; for (let k = 0; k < S.length; k += 7) G[S[k + 5] < 4 || S[k + 5] === 6 ? 0 : S[k + 5] === 4 ? 1 : 2].push(k);
-      c.gl = G.map((L) => { if (!L.length) return null; const s = new Float32Array(L.length * 4), i = new Float32Array(L.length * 3); L.sort((a, b) => S[a + 5] - S[b + 5]); L.forEach((k, q) => { s.set(S.subarray(k, k + 4), q * 4); i.set([S[k + 4], S[k + 5], S[k + 6]], q * 3); }); const bs = buf(s), bi = buf(i); return { n: L.length, v: vao(() => { attr(0, quad.c11, 2); attr(1, bs, 4, 1); attr(2, bi, 3, 1); }) }; });
+      const dir = (k) => { const x = S[k + 2] - S[k], y = S[k + 3] - S[k + 1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+      // quanto a ponta precisa passar do fim para fechar a curva com o trecho seguinte (1 = meia-lua inteira)
+      const ponta = (k, q) => { if (q < 0 || q >= S.length || S[q + 5] !== S[k + 5] || S[Math.max(k, q) + 6] === 0 || Math.abs(S[Math.min(k, q) + 2] - S[Math.max(k, q)]) + Math.abs(S[Math.min(k, q) + 3] - S[Math.max(k, q) + 1]) > 0.01) return 1; const [ax, ay] = dir(k), [bx, by] = dir(q); return Math.min(1, Math.tan(Math.acos(Math.max(-0.99, Math.min(1, ax * bx + ay * by))) / 2) + 0.02); };
+      c.gl = G.map((L) => {
+        if (!L.length) return null;
+        const n = L.length, s = new Float32Array(n * 4), i = new Float32Array(n * 3), e = new Float32Array(n * 2); L.sort((a, b) => S[a + 5] - S[b + 5]);
+        L.forEach((k, q) => { s.set(S.subarray(k, k + 4), q * 4); i.set([S[k + 4], S[k + 5], S[k + 6]], q * 3); e[q * 2] = ponta(k, k - 7); e[q * 2 + 1] = ponta(k, k + 7); });
+        const bs = buf(s), bi = buf(i), be = buf(e); return { n, v: vao(() => { attr(0, quad.c11, 2); attr(1, bs, 4, 1); attr(2, bi, 3, 1); attr(3, be, 2, 1); }) };
+      });
       c.gen = PG;
     }
     if (c.gen !== PG) { c.gl = null; return roadVao(c, g); }
@@ -476,15 +532,15 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
     const TY = ['#5b4a80', '#ffd23f', '#ff4d6d', '#22e6ff', '#c26bff', '#2dffb4']; C.types = flat(TY.map(C.keep ? hex : col));
     if (C.x3 >= 0 || ghosts.length) ghost(C.x3);
     if (stDirty || !stTex) {
-      stDirty = false; gl.activeTexture(gl.TEXTURE1); if (!stTex) stTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, stTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 128, stArr.length / 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, stArr);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      const stNew = !stTex; stDirty = false; gl.activeTexture(gl.TEXTURE1); if (!stTex) stTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, stTex);
+      if (stNew) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 128, stArr.length / 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, stArr); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
+      else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 128, stArr.length / 512, gl.RGBA, gl.UNSIGNED_BYTE, stArr);
     }
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, stTex); gl.activeTexture(gl.TEXTURE0);
     gl.viewport(0, 0, cw, ch); gl.clearColor(water[0], water[1], water[2], 1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
     // chão
-    let u = use('tile'); gl.bindVertexArray(quad.tile); gl.uniform1i(u.uX, 0); gl.uniform3fv(u.uGrid, col('#3fd6e8'));
+    let u = use('tile'); gl.bindVertexArray(quad.tile); gl.uniform1i(u.uX, 0); gl.uniform1i(u.uNo, 2); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, quad.no); gl.activeTexture(gl.TEXTURE0); gl.uniform3fv(u.uGrid, col('#3fd6e8'));
     list.sort((a, b) => a[0] - b[0]);
     for (const [, tex, x, y, w, h] of list) { gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform4f(u.uR, x, y, w, h); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     // ruas
@@ -499,23 +555,31 @@ void main() { int tp = int(vT + .5); float d = abs(vA), a;
     // prédios
     const M = 60 + 60 * C.sp, vis = [];
     for (const c of cells.values()) if (hitBox(c.x0 - M - c.h, c.y0 - M - c.h, c.x1 + M + c.h, c.y1 + M + c.h)) vis.push(c);
-    const t0 = performance.now(); let made = 0;           // monta poucos quarteirões por quadro, para não engasgar
-    for (const c of vis) if (!c.m) { if (made && performance.now() - t0 > 3) { I.requestDraw(); break; } made++; meshOf(c); }
+    const until = performance.now() + (I.moving() ? 2.2 : 5); let made = 0;      // poucos milissegundos por quadro, para não engasgar
+    for (const c of vis) if (!c.m) { if (performance.now() > until) { I.requestDraw(); break; } if (meshOf(c, until)) made++; else { I.requestDraw(); break; } }
     for (const c of vis) c.tf = frame;
     if (made) trim();
+    ahead();
     if (C.t > 0.001) {
       const add = C.light ? 0 : 1;
       if (add) {                                          // luz não soma com luz: fica o maior dos dois
         gl.blendEquation(gl.MAX); u = use('glow');
-        for (const c of vis) if (c.m && c.m.gn) { gl.bindVertexArray(c.m.gv); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, c.m.gn); }
+        for (const c of vis) if (c.m && c.m.gn) { gl.bindVertexArray(c.m.gv); gl.drawArrays(gl.TRIANGLES, 0, c.m.gn); }
         gl.blendEquation(gl.FUNC_ADD);
       }
-      gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
-      u = use('bld'); gl.uniform1f(u.uX, 0); gl.uniform1i(u.uOnly, 0);
-      gl.uniform3fv(u.uWall, flat([col('#4a2c70'), col('#2a1740')])); gl.uniform3fv(u.uRoof, flat([col('#6a4896'), col('#3a2356')]));
-      gl.uniform3fv(u.uWin, flat(['#ffcf92', '#ffb3dc', '#9ff2ff', '#ffe9c4'].map(col))); gl.uniform3fv(u.uDark, col('#150a26'));
-      for (const c of vis) if (c.m) { gl.bindVertexArray(c.m.v); gl.drawElements(gl.TRIANGLES, c.m.n, gl.UNSIGNED_INT, 0); }
-      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.CULL_FACE);
+      const cores = [['uWall', flat([col('#4a2c70'), col('#2a1740')])], ['uRoof', flat([col('#6a4896'), col('#3a2356')])], ['uWin', flat(['#ffcf92', '#ffb3dc', '#9ff2ff', '#ffe9c4'].map(col))], ['uDark', new Float32Array(col('#150a26'))]];
+      // do mais perto para o mais longe: o que está atrás nem chega a ser pintado
+      for (const c of vis) c.dp = depAt((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2);
+      vis.sort((a, b) => a.dp - b.dp);
+      // só quarteirão com prédio encostando na câmera usa o programa que apaga aos poucos (é mais caro)
+      for (const c of vis) c.pt = c.dp - CELL * 0.8 - c.h * C.cp < C.D * 0.36 && c.b.some((k) => { const b = blk[k]; return depAt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2) - Math.hypot(b.x1 - b.x0, b.y1 - b.y0) / 2 - b.h * C.cp < C.D * 0.36; });
+      for (const perto of [true, false]) {
+        const L = vis.filter((c) => c.m && c.pt === perto); if (!L.length && perto) continue;
+        u = use(perto ? 'bldp' : 'bld'); gl.uniform1f(u.uX, 0); gl.uniform1i(u.uOnly, 0); for (const [k, v] of cores) gl.uniform3fv(u[k], v);
+        for (const c of L) { gl.bindVertexArray(c.m.v); gl.drawElements(gl.TRIANGLES, c.m.n, gl.UNSIGNED_INT, 0); }
+      }
+      gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       if (ghosts.length) {                                // os da frente do escolhido, transparentes
         gl.uniform1f(u.uX, -1); gl.uniform1i(u.uOnly, 1);
         for (const k of ghosts) { const c = cells.get(blk[k].c), r = c && c.m && c.m.r.get(k); if (r) { gl.bindVertexArray(c.m.v); gl.drawElements(gl.TRIANGLES, r[1], gl.UNSIGNED_INT, r[0] * 4); } }
