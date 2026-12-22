@@ -877,9 +877,17 @@ body.tapmode #platTop,body.geobar #platTop{opacity:0;pointer-events:none}
 #plat{max-height:92%}
 @media (min-width:900px){#plat{left:auto;right:16px;top:16px;bottom:16px;max-height:none;width:440px}}
 #plat::before{background:linear-gradient(90deg,#8f6bff,#7db4ff 35%,#e9fbff 62%,#9fe8ff);box-shadow:0 0 14px rgba(125,180,255,.8)}
-#plat .tab{display:flex;align-items:center;gap:6px}
+#platTabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;overflow:visible}
+#plat .tab{display:flex;align-items:center;justify-content:center;gap:7px;height:42px;font-size:15px}
+#plat .tab small{font-weight:600;font-size:12.5px;opacity:.78}
 #plat .tab svg{width:16px;height:16px}
 #plat .tab[aria-selected=true]{background:linear-gradient(100deg,#7c5cff,#3f86ff 60%,#22b9e6);box-shadow:0 0 16px rgba(125,180,255,.45)}
+/* Randy e Moses: painel próprio, com as cores do pôr do sol */
+#plat.ped::before{background:linear-gradient(90deg,#ffd23f,#ff8c42 36%,#ff2a6d 72%,#ff6fd8);box-shadow:0 0 14px rgba(255,120,80,.8)}
+#plat.ped .tab[aria-selected=true]{background:linear-gradient(100deg,#ff8c42,#ff2a6d);box-shadow:0 0 16px rgba(255,90,80,.5)}
+#plat.ped #platBody .act.primary{background:linear-gradient(100deg,#ff8c42,#ff2a6d 78%);box-shadow:0 0 18px rgba(255,90,80,.42)}
+#plat.ped #platBody .pt i{background:linear-gradient(90deg,#ff8c42,#ffd23f)}
+#plat.ped .phero{background:linear-gradient(135deg,rgba(255,140,66,.26),rgba(255,42,109,.17) 58%,rgba(193,59,255,.16));box-shadow:inset 0 0 0 1px rgba(255,176,120,.45)}
 #platBody.stag>*{animation:rise .42s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0)*38ms)}
 #platBody .act{height:42px;font-size:14.5px;padding:0 14px}
 #platBody .acts{margin-top:13px}
@@ -1238,6 +1246,7 @@ e.querySelector("b").textContent=String(f.n||"Conquistada").slice(0,24);e.hidden
   :is(#pinSheet,#bldSheet,#layers,#rank,#plat,#galera).sheet.open{transform:none}
   :is(#pinSheet,#bldSheet,#layers,#rank,#plat,#galera).sheet::before{inset:0 auto 0 0;width:3px;height:auto;background:linear-gradient(180deg,#ff8c42,#ff2a6d 55%,#c13bff)}
   #plat.sheet::before{background:linear-gradient(180deg,#8f6bff,#7db4ff 40%,#e9fbff 65%,#9fe8ff)}
+  #plat.ped.sheet::before{background:linear-gradient(180deg,#ffd23f,#ff8c42 36%,#ff2a6d 72%,#ff6fd8)}
   .brand{display:none}
   body.sheet-open #top{right:var(--pan);padding-right:12px}
   body.sheet-open #chips,body.sheet-open #platTop{display:none}

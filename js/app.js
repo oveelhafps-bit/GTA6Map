@@ -1876,9 +1876,9 @@ function savePrefs() { prefs.cats = CATS.filter((c, k) => enabled[k]).map((c) =>
 const CHIPS = [
   { id: 'plat', label: 'Platina', icon: 'trophy', color: '#9fe8ff', action: true },
   { id: 'all', label: 'Tudo', icon: 'map', color: '#22e6ff' },
+  { id: 'pedidos', label: 'Randy e Moses', icon: 'clipboard-list', color: '#ffa46b', action: true },
   { id: 'rank', label: 'Mais procurados', icon: 'trophy', color: '#ffd23f', action: true },
   { id: 'galera', label: 'Social', icon: 'users', color: '#22e6ff', action: true },
-  { id: 'pedidos', label: 'Randy e Moses', icon: 'clipboard-list', color: '#ffa46b', action: true },
   { id: 'carro', label: 'Carros raros', cats: ['carro'] },
   { id: 'casa', label: 'Casas com loot', cats: ['casa'] },
   { id: 'lendaria', label: 'Armas lendárias', cats: ['lendaria'] },

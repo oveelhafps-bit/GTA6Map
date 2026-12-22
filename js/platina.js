@@ -434,16 +434,20 @@ function routeOn(list, nome) {
 
 // ================================================================ painel
 const sheet = $('plat'), body = $('platBody');
-const TABS = [['t', 'Troféus'], ['c', '100%'], ['r', 'Randy', 'car'], ['m', 'Moses', 'car']];
+// dois painéis na mesma folha, cada um com a sua ficha no topo do mapa: a Platina e os carros do Randy e do Moses
+const ABAS = { plat: [['t', 'Troféus'], ['c', '100%']], ped: [['r', 'Randy', 'car'], ['m', 'Moses', 'car']] };
 let tab = 't', open = '', openEt = null, skip = 0, anim = true, arm = '';
 let novo = '', pop = '';                // o que acabou de abrir e o que acabou de ser marcado: só isso se mexe ao redesenhar
-let last = null, bk = null;             // onde a pessoa estava ao fechar, e ao sair para o mapa (para o “Voltar”)
+const last = {}; let bk = null;         // onde a pessoa estava em cada painel, e ao sair para o mapa (para o “Voltar”)
 const GRUPO = { plat: ['t', 'c'], ped: ['r', 'm'] };
+const painel = (k = tab) => (GRUPO.ped.includes(k) ? 'ped' : 'plat');
+const guarda = () => { last[painel()] = { tab, open, y: body.scrollTop }; };
 function openPlat(to) {
   if (!A.ready) return;
   let y = 0;
+  if (sheet.classList.contains('open')) guarda();
   if (GRUPO[to]) {                      // pelas fichas do topo: continua de onde parou
-    if (last && GRUPO[to].includes(last.tab)) ({ tab, open, y } = last); else { tab = GRUPO[to][0]; open = ''; }
+    if (last[to]) ({ tab, open, y } = last[to]); else { tab = GRUPO[to][0]; open = ''; }
     to = '';
   } else if (to === 'volta') { if (bk) ({ tab, open, y } = bk); to = ''; } else if (to) goTo(to);
   A.closeOthers('plat'); A.hideToast();
@@ -464,14 +468,14 @@ function goTo(to) {
 function reveal() { const el = body.querySelector('[data-o="' + CSS.escape(open) + '"]'); if (el) { const y = el.getBoundingClientRect().top - body.getBoundingClientRect().top; body.scrollTop += y - 70; } }
 function close() {
   if (!sheet.classList.contains('open')) return;
-  last = { tab, open, y: body.scrollTop };
+  guarda();
   sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true');
   A.syncSheetClass();
 }
 // saindo para o mapa: guarda o lugar da lista, e o mapa mostra um “Voltar” ao lado do filtro
 function leave(label) { bk = { label, tab, open, y: body.scrollTop }; A.hideToast(); close(); }
 A.platLeave = () => { bk = null; };          // a rota pedida pelo cartão de um item não tem lista para onde voltar
-A.platBack = (label) => (bk && bk.label === label ? (GRUPO.ped.includes(bk.tab) ? 'Lista' : 'Platina') : '');
+A.platBack = (label) => (bk && bk.label === label ? (painel(bk.tab) === 'ped' ? 'Lista' : 'Platina') : '');
 document.addEventListener('leonida:mask', (e) => { const l = e.detail && e.detail.label; if (bk && bk.label !== l) bk = null; if (nums && nums.label !== l) { nums = null; A.requestDraw(); } });
 A.openPlat = openPlat;
 A.addSheet('plat', sheet, close);
@@ -492,10 +496,12 @@ const next = () => { const left = T.filter((t) => !have(t.n) && t.n !== 1); retu
 function render() {
   if (!sheet.classList.contains('open')) return;
   const antes = medidas();
-  $('platTabs').innerHTML = TABS.map(([k, n, ic]) => `<button class="tab" role="tab" data-k="${k}" aria-selected="${k === tab}"${ic ? ` aria-label="Carros do ${n}"` : ''}>${ic ? icon(ic) : ''}${n}</button>`).join('');
-  const cl = tab === 'r' || tab === 'm' ? cars(tab).filter((i) => tab === 'm' || qOf(i).n <= 16) : [], w = cl.filter(isDone).length;
-  $('platTit').firstChild.nodeValue = { t: 'Rota da platina', c: 'Os 100%', r: 'Carros do Randy', m: 'Carros do Moses' }[tab];
-  $('platSub').textContent = tab === 't' ? (plat() ? 'Completa: 55 de 55 troféus' : `${count()} de ${TOTAL} troféus na mão`) : tab === 'c' ? 'Os 35 requisitos que o jogo pede' : w ? `${w} de ${cl.length} entregues` : 'Onde achar cada um e quanto ele paga';
+  const pn = painel(), cs = (w) => { const l = cars(w).filter((i) => w === 'm' || qOf(i).n <= 16); return `${l.filter(isDone).length}/${l.length}`; };
+  const conta = { t: () => `${count()}/${TOTAL}`, c: () => `${RQ.filter(reqOk).length}/${RQ.length}`, r: () => cs('r'), m: () => cs('m') };
+  sheet.classList.toggle('ped', pn === 'ped'); sheet.setAttribute('aria-label', pn === 'ped' ? 'Carros do Randy e do Moses' : 'Rota da platina');
+  $('platTabs').innerHTML = ABAS[pn].map(([k, n, ic]) => `<button class="tab" role="tab" data-k="${k}" aria-selected="${k === tab}"${ic ? ` aria-label="Carros do ${n}"` : ''}>${ic ? icon(ic) : ''}${n}<small>${conta[k]()}</small></button>`).join('');
+  $('platTit').firstChild.nodeValue = pn === 'ped' ? 'Randy e Moses' : tab === 'c' ? 'Os 100%' : 'Rota da platina';
+  $('platSub').textContent = pn === 'ped' ? 'Os carros que eles pedem e onde achar' : tab === 'c' ? 'Os 35 requisitos que o jogo pede' : plat() ? 'Completa: 55 de 55 troféus' : `${count()} de ${TOTAL} troféus na mão`;
   const fotos = new Map();
   if (!anim) for (const im of body.querySelectorAll('img.shot')) if (im.complete && im.naturalWidth) { if (!fotos.has(im.src)) fotos.set(im.src, []); fotos.get(im.src).push(im); }
   body.innerHTML = tab === 't' ? tabTrofeus() : tab === 'c' ? tabCem() : tabCarros(tab);
@@ -675,7 +681,7 @@ function keepRender() {
   for (const [c, o] of det) { const d = [...body.querySelectorAll('details')].find((x) => x.className === c); if (d) d.open = o; }
   body.scrollTop = y;
 }
-$('platTabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b || !sheet.classList.contains('open')) return; tab = b.dataset.k; open = ''; anim = true; render(); body.scrollTop = 0; const s = $('platTabs').querySelector('[aria-selected=true]'); if (s) s.scrollIntoView({ inline: 'center', block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' }); });
+$('platTabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b || !sheet.classList.contains('open')) return; tab = b.dataset.k; open = ''; anim = true; render(); body.scrollTop = 0; });
 body.addEventListener('click', (e) => {
   const b = e.target.closest('[data-p]'); if (!b) return;
   const d = b.dataset, i = +d.i;
@@ -694,7 +700,7 @@ body.addEventListener('click', (e) => {
     case 'chk': { const on = val(d.k) >= 1; setVal(d.k, on ? 0 : 1); if (!on) pop = 'k' + d.k; save(); if (!on) A.confettiAt(b, { n: 20, power: 6 }); break; }
     case 'sub': { const k = d.k, j = +d.j, it = SUB[k].it[j], id = Array.isArray(it) ? it[1] : '', on = subHas(k, j), l = new Set(S.s[k] || []); if (on) l.delete(j); else l.add(j); S.s[k] = [...l]; if (id && A.IDX.has(id)) { meu = true; A.setFoundMany([id], !on, true); memo.clear(); } save(); break; }
     case 'spoil': S.sp = 1; save(); break;
-    case 'tab': tab = d.k; open = ''; anim = true; render(); body.scrollTop = 0; break;
+    case 'tab': guarda(); tab = d.k; open = ''; anim = true; render(); body.scrollTop = 0; break;
     case 'ir': leave('Ir até lá'); A.goTo(i); break;
     case 'pino': leave(''); A.select(i); break;
     case 'mapa': showOn(listOf(d.o), (d.o.startsWith('cars') ? '' : 'Platina: ') + nameOfO(d.o), d.o.startsWith('cars')); if (d.o.startsWith('cars') && A.mask) { nums = { label: nameOfO(d.o), l: cars(d.o[4]).map((j) => [j, qOf(j).n > 16 || !qOf(j).n ? '★' : String(qOf(j).n)]) }; A.requestDraw(); } break;
