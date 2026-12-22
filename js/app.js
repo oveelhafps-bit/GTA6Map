@@ -1663,7 +1663,7 @@ const TRK_TIP = {
   m: 'A polícia sempre sabe onde ele está. Não dá para vender nem registrar.',
   v: 'O mesmo modelo pode vir com ou sem rastreador: escaneie com o WAiNK antes de levar.',
 };
-function vehicleCard(v) {
+function vehicleCard(v, q) {
   const [sell, reg, tr, ps, ts] = v;
   const link = (k, txt) => `<a href="${esc(VS[k][1])}" target="_blank" rel="noopener">${esc(txt || VS[k][0])}</a>`;
   const okS = (k) => k >= 0 && VS[k];
@@ -1671,11 +1671,11 @@ function vehicleCard(v) {
   if (okS(ps) && okS(ts) && ps !== ts && VS[ps][0] === VS[ts][0]) srcs = `${esc(VS[ps][0])} (${link(ps, 'preços')} e ${link(ts, 'rastreador')})`;
   else srcs = [...new Set([ps, ts].filter(okS))].map((k) => link(k)).join(' e ');
   return `<div class="vcard">
-    <div class="vrow" style="--j:0"><span>${icon('banknote')}Venda</span><b${sell ? ` data-to="${sell}" data-pre="US$ "` : ''}>${sell ? brl(sell) : '—'}</b></div>
+    <div class="vrow" style="--j:0"><span>${icon('banknote')}${q ? (q.w === 'r' ? 'O Randy paga' : 'O Moses paga') : 'Venda'}</span><b${sell ? ` data-to="${sell}" data-pre="US$ "` : ''}>${sell ? brl(sell) : '—'}</b></div>
     <div class="vrow" style="--j:1"><span>${icon('receipt')}Registro</span><b${reg ? ` data-to="${reg}" data-pre="US$ "` : ''}>${reg ? brl(reg) : '—'}</b></div>
     <div class="vrow tr ${tr || 'unk'}" style="--j:2"><span>${icon('radar')}Rastreador</span><b>${tr ? TRK[tr] : 'Não catalogado'}</b></div>
     <p class="vtip">${tr ? TRK_TIP[tr] : 'Escaneie com o WAiNK para ver o rastreador: é ele que decide quem compra o carro.'}</p>
-    <p class="vsrc">${srcs ? 'Números do scan do WAiNK, segundo ' + srcs + '. ' : ''}Carro batido vende por menos.</p>${garageBtn()}</div>`;
+    <p class="vsrc">${srcs ? (q ? 'Valores segundo ' : 'Números do scan do WAiNK, segundo ') + srcs + '. ' : ''}${q ? 'Batido paga menos; inteiro rende um bônus.' : 'Carro batido vende por menos.'}</p>${q && !(sel >= 0 && garage.has(REC[sel][9])) ? '' : garageBtn()}</div>`;
 }
 const garageBtn = () => `<button class="act garbtn${sel >= 0 && garage.has(REC[sel][9]) ? ' done' : ''}" id="garBtn">${icon('key-round')}${sel >= 0 && garage.has(REC[sel][9]) ? 'Na sua garagem' : 'Registrei: pôr na garagem'}</button>`;
 function toggleGarage(i) {
@@ -1741,7 +1741,7 @@ function select(i, opt = {}) {
   }
   const banner = window.artScene(art || null, window.ICONS[cat.i], art ? { h: 116, k: 0.84, sun: 0.46, v: variant(id), label: 'Ilustração de ' + name } : { h: 80, label: cat.n });
   const isCar = cat.k === 'carro' || cat.k === 'pedido';
-  const vblock = ex && ex.v ? vehicleCard(ex.v) : isCar ? vehicleNote(art) : '';
+  const vblock = ex && ex.v ? vehicleCard(ex.v, ex.q) : isCar ? vehicleNote(art) : '';
   const hblock = ex && ex.h ? houseList(ex.h) : '';
   pinBody.innerHTML = `
     <div class="banner${shot ? ' shotbox' : ''}">${banner}${shot ? `<a class="shotlink" href="${esc(shot)}" target="_blank" rel="noopener" aria-label="Abrir a foto"><img class="shot" src="${esc(shot)}" alt="Foto de ${esc(name)} no jogo" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"></a><span class="shotcred">${shotCred}</span>` : ''}</div>
@@ -1871,9 +1871,11 @@ function dragClose(sheet, handle, onClose) {
 // ---------------------------------------------------------------- filtros rápidos
 function savePrefs() { prefs.cats = CATS.filter((c, k) => enabled[k]).map((c) => c.k); prefs.seen = CATS.map((c) => c.k); prefs.tag = tagFilter; store.set('gta6map:prefs', prefs); }
 const CHIPS = [
+  { id: 'plat', label: 'Platina', icon: 'trophy', color: '#9fe8ff', action: true },
   { id: 'all', label: 'Tudo', icon: 'map', color: '#22e6ff' },
   { id: 'rank', label: 'Mais procurados', icon: 'trophy', color: '#ffd23f', action: true },
   { id: 'galera', label: 'Social', icon: 'users', color: '#22e6ff', action: true },
+  { id: 'pedidos', label: 'Randy e Moses', icon: 'clipboard-list', color: '#ffa46b', action: true },
   { id: 'carro', label: 'Carros raros', cats: ['carro'] },
   { id: 'casa', label: 'Casas com loot', cats: ['casa'] },
   { id: 'lendaria', label: 'Armas lendárias', cats: ['lendaria'] },
@@ -1926,9 +1928,9 @@ function renderChips() {
     const c0 = ch.cats ? CATS[CI[ch.cats[0]]] : null;
     const col = ch.color || (c0 && c0.c);
     const ic = ch.icon || (c0 && c0.i);
-    const sub = ch.action ? '' : ` <small>${fmt(chipCount(ch))}</small>`;
+    const sub = ch.id === 'plat' ? ` <small>${API.platSub ? API.platSub() : ''}</small>` : ch.action ? '' : ` <small>${fmt(chipCount(ch))}</small>`;
     const more = ch.id === 'carro' || ch.id === 'lendaria' ? icon('chevron-down', 'i more') : '';
-    return `<button class="chip${ch.action ? ' hot' + (ch.id === 'galera' ? ' gal' : '') : ''}" data-id="${ch.id}" ${ch.action ? '' : `aria-pressed="${chipOn(ch)}"`}><span class="dot" style="--c:${col}">${icon(ic)}</span>${esc(ch.label)}${sub}${more}</button>`;
+    return `<button class="chip${ch.action ? ' hot' + ({ galera: ' gal', plat: ' plat' + (API.platWon && API.platWon() ? ' won' : ''), pedidos: ' ped' }[ch.id] || '') : ''}" data-id="${ch.id}" ${ch.action ? '' : `aria-pressed="${chipOn(ch)}"`}><span class="dot" style="--c:${col}">${icon(ic)}</span>${esc(ch.label)}${sub}${more}</button>`;
   }).join('');
   const parent = mask ? null : subParent();
   const subNav = $('sub');
@@ -1956,6 +1958,7 @@ $('chips').addEventListener('click', (e) => {
   const ch = chipById(b.dataset.id);
   if (ch.id === 'rank') { openRank(); return; }
   if (ch.id === 'galera') { if (typeof API.openGalera === 'function') API.openGalera(); return; }
+  if (ch.id === 'plat' || ch.id === 'pedidos') { if (typeof API.openPlat === 'function') API.openPlat(ch.id === 'plat' ? 't' : 'r'); return; }
   if (mask) { mask = null; maskLabel = ''; maskInfo = ''; document.dispatchEvent(new CustomEvent('leonida:mask', { detail: null })); }
   const set = chipSet(ch);
   if (tagFilter && ch.id === tagOf(tagFilter).parent) { tagFilter = 0; enabled = set; }
@@ -2032,6 +2035,7 @@ function renderLayers() {
       <p>Mapa base desenhado por este app a partir dos geodados do <a href="https://github.com/rolux/gtageolib" target="_blank" rel="noopener">gtadb.org / gtageolib</a> (CC BY 4.0): costa, relevo e estradas.</p>
       <p>Missões e melhorias resumidas de <a href="https://conquestcapped.com/guides/gta-6/strangers-and-freaks/" target="_blank" rel="noopener">ConquestCapped</a> e <a href="https://meowdb.com/gta6/stat-boosts" target="_blank" rel="noopener">MeowDB</a>. Rankings, blindados e silenciadores: fontes citadas em “Mais procurados”. Ícones: <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC).</p>
       <p>Preço de venda, registro e rastreador dos carros: dados da <a href="https://meowdb.com/gta6/keep-or-sell" target="_blank" rel="noopener">NiaDB</a> (<a href="https://meowdb.com/gta6/owning-cars" target="_blank" rel="noopener">rastreadores</a>), completados com números pontuais de MetaForge, GuruGamer, Dexerto e outros guias, citados no cartão de cada carro.</p>
+      <p>Rota da platina e listas de carros do Randy e do Moses: textos próprios, conferidos nos guias da PowerPyx, Push Square, Exophase, Critical Hits, República DG, KeenGamer, GTA Playbook, games.gg, 6Cheats, Glory Days e Atlas GTA 6, com link em cada aba do painel Platina. O desenho dos troféus é deste mapa.</p>
       <p>Fotos dos itens: imagens do jogo (Rockstar Games), carregadas do <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a>, que as publica para outros apps usarem. Casas com loot: montadas por este app juntando os itens que ficam dentro de cada casa.</p>
       <p>Sala da galera: passa pelos servidores MQTT públicos e gratuitos da <a href="https://www.emqx.com/en/mqtt/public-mqtt5-broker" target="_blank" rel="noopener">EMQX</a> e da <a href="https://www.hivemq.com/mqtt/public-mqtt-broker/" target="_blank" rel="noopener">HiveMQ</a>, cifrada com o código da sala. Vai só nick, avatar, frase e progresso, e só depois que você escolhe um nick.</p>
       <p>Seu progresso fica salvo neste aparelho.</p>
@@ -2176,7 +2180,8 @@ function runSearch() {
   }
   res.sort((a, b) => a[0] - b[0]);
   lastResults = res.slice(0, 60).map((r) => r[1]);
-  let html = tgs.slice(0, 3).map((t) => `<button class="res cat" data-tag="${t.b}"><span class="badge" style="--c:#22e6ff">${icon(t.icon)}</span><span class="tx"><b>Mostrar só: ${esc(t.n)}</b><span>${fmt(TAGCOUNT[t.b] || 0)} no mapa</span></span></button>`).join('');
+  const [platTop, platEnd] = typeof API.platSearch === 'function' ? API.platSearch(words) : ['', ''];
+  let html = platTop + tgs.slice(0, 3).map((t) => `<button class="res cat" data-tag="${t.b}"><span class="badge" style="--c:#22e6ff">${icon(t.icon)}</span><span class="tx"><b>Mostrar só: ${esc(t.n)}</b><span>${fmt(TAGCOUNT[t.b] || 0)} no mapa</span></span></button>`).join('');
   html += cats.slice(0, 4).map((k) => `<button class="res cat" data-cat="${k}"><span class="badge" style="--c:${CATS[k].c}">${icon(CATS[k].i)}</span><span class="tx"><b>Mostrar só: ${esc(CATS[k].n)}</b><span>${fmt(CATS[k].count)} no mapa</span></span></button>`).join('');
   const rw = words.filter((w) => !/^(rua|avenida|av|estrada|rodovia)$/.test(w));
   lastRuas = VLAB && rw.length ? VLAB.r.filter((r) => rw.every((w) => norm(r[0]).includes(w))).sort((a, b) => (norm(b[0]).startsWith(rw[0]) - norm(a[0]).startsWith(rw[0])) || b[3] - a[3]).slice(0, words.length > rw.length ? 12 : 3) : [];
@@ -2191,11 +2196,13 @@ function runSearch() {
   const ruasFirst = lastRuas.length && (rw.length < words.length || !(res[0] && res[0][0] < 1e6));
   if (ruasFirst) html += ruas;
   if (preds && !(res[0] && res[0][0] < 1e6)) { html += preds; preds = ''; }
+  const few = res.length <= 4; if (few) html += platEnd;
   html += lastResults.map((i) => {
     const r = REC[i]; const c = CATS[PC[i]];
     const sub = [r[4] >= 0 ? STR[r[4]] : c.n, areaOf(i)].filter(Boolean).join(' · ');
     return `<button class="res" data-i="${i}"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><span class="tx"><b>${esc(STR[r[3]])}</b><span>${esc(sub)}${PF[i] & 128 ? ' · ' + doneWord(c)[0] : ''}</span></span></button>`;
   }).join('');
+  if (!few) html += platEnd;
   html += preds; if (!ruasFirst) html += ruas;
   if (!html) html = `<div class="none">Nada encontrado para “${esc(raw)}”. Tente outra palavra, como “blindado”, “relógio” ou “Key Lento”.</div>`;
   else if (res.length > 60) html += `<div class="none">Mostrando os 60 mais perto do centro do mapa, de ${fmt(res.length)} resultados.</div>`;
@@ -2213,6 +2220,7 @@ $('qclr').onclick = () => { q.value = ''; runSearch(); q.focus(); };
 results.addEventListener('click', (e) => {
   const b = e.target.closest('.res'); if (!b) return;
   if (b.dataset.bld != null) { closeResults(); q.blur(); openBuilding(+b.dataset.bld, true); return; }
+  if (b.dataset.plat) { closeResults(); q.blur(); API.openPlat(b.dataset.plat); return; }
   if ((b.dataset.tag != null || b.dataset.cat != null) && mask) clearMask(true);
   if (b.dataset.tag != null) {
     tagFilter = +b.dataset.tag; enabled = tagCatSet(tagFilter);

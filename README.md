@@ -41,6 +41,10 @@ Com a galera na sala:
 - **Social → Caçada do dia**: 3 itens por dia (os mesmos do widget do iPhone); quem completa sobe no ranking de **Caçadas**.
 - **Álbum**: cada categoria é uma página de figurinhas; o que você pegou aparece com a foto, o que falta fica com o número.
 - **Dicas da galera** (em cada pino): recados com 👍 *Ajudou*, a melhor dica em cima e **Pedir dica pra galera**.
+- **Rota da platina** (primeira ficha do topo, ou `#platina` no link): os 55 troféus em 7 etapas, com o que fazer, quando libera, quantos
+  já têm e onde fica no mapa, mais os 35 requisitos dos 100%. O que é marcado no mapa já entra na conta. Quem marca o troféu é a pessoa:
+  o app não lê a conta do PlayStation nem do Xbox. Ao ganhar os 55, a platina fica no começo do site e aparece para os amigos da sala.
+- **Randy e Moses** (`#randy` e `#moses`): a lista de carros que cada um pede, com foto, lugar exato, código da porta, quanto paga e rota.
 - **Quero pegar**: marque itens no pino e monte a rota só com eles, em **Caçadas**.
 - **Caçadas → Tenho pouco tempo**: diga se tem 10, 20, 30 ou 45 minutos e o app monta o circuito que cabe.
 - **Ir até lá** (em cada item): traça a rota pelas ruas, de onde você está no jogo até o item, com a distância e o tempo
@@ -86,6 +90,10 @@ No mapa: o botão de chama liga o **mapa de calor** do que falta pegar, e em **C
   [Leonida Atlas](https://github.com/phall1/leonida-atlas)); onde não há medida, a altura é estimada. O arquivo `data/predios.json` é oferecido sob a
   [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Palmeiras (`data/verde.json`, também ODbL) e trânsito são ilustrativos. Posição e altura dos itens: [GTAVIMap](https://jeanropke.github.io/GTAVIMap/).
 - Rankings, blindados e armas com silenciador: resumos próprios de guias da internet, citados dentro do app e em `LICENSES.txt`.
+- Rota da platina e listas de carros: textos próprios, com os fatos conferidos em 22/12/2026 nos guias da
+  [PowerPyx](https://www.powerpyx.com/gta-6-grand-theft-auto-vi-trophy-guide-roadmap/), [Push Square](https://www.pushsquare.com/guides/gta-6-trophy-guide-and-roadmap),
+  [Exophase](https://www.exophase.com/game/grand-theft-auto-vi-psn/trophies/pt-BR/), Critical Hits, República DG, KeenGamer, GTA Playbook, games.gg, 6Cheats,
+  [Glory Days](https://glorydays.gg/guides/moses-vehicle-list), GTA 6 Game Base e Atlas GTA 6. O desenho dos troféus é próprio, não é o da Sony nem o da Rockstar.
 - Preços de venda e registro e rastreadores: [NiaDB](https://meowdb.com/gta6/keep-or-sell), completados com números pontuais de outros guias citados no cartão de cada carro.
 - Fotos dos itens: carregadas do [Open GTA 6 Map](https://github.com/fbritoferreira/gta6) (imagens do jogo, da Rockstar Games); não ficam neste repositório.
 - Ícones: [Lucide](https://lucide.dev) (ISC). Ilustrações dos itens e ícone do app: desenhos próprios, não são imagens do jogo.
