@@ -70,10 +70,10 @@ void main() { vec4 s = stOf(int(aH + .5)); vT = s.x*255.; vL = aO.zw;
     FHEAD + `in vec2 vL; flat in float vT; in float vE; uniform vec3 uType[6]; uniform float uT, uG;
 void main() { float d = min(1., length(vL)), f = 1. - d, a = f*f*(.17 + .50*f*f*f)*uG;
   o = vec4(uType[int(vT + .5)]*a*uT*(1. - smoothstep(uFogR.x, uFogR.y, vE)), 0.); }`],
-    bld: [HEAD + STATE + `in vec3 aP; in vec2 aU; in vec4 aN; in uint aI; uniform int uOnly; out vec3 vW; out vec2 vU; out vec3 vN; out float vE; flat out int vR, vI; flat out vec4 vS;
+    bld: [HEAD + STATE + `in vec3 aP; in vec2 aU; in vec4 aN; in uint aI; uniform int uOnly; out vec3 vW; out vec2 vU; flat out vec3 vN; out float vE; flat out int vR, vI; flat out vec4 vS;
 void main() { int id = int(aI); vec4 s = stOf(id); vS = s; vI = id; vR = int(aN.w*127. + .5); vU = aU; vN = aN.xyz; vW = vec3(aP.xy, aP.z < 0. ? aP.z : zOf(aP.z, s.x, id));
   gl_Position = (uOnly < 1 && (s.z > .5 || s.y > .5)) ? vec4(2., 2., 2., 1.) : proj(vW); vE = gl_Position.w; }`,
-    FHEAD + `in vec3 vW; in vec2 vU; in vec3 vN; in float vE; flat in int vR, vI; flat in vec4 vS;
+    FHEAD + `in vec3 vW; in vec2 vU; flat in vec3 vN; in float vE; flat in int vR, vI; flat in vec4 vS;
 uniform vec3 uType[6], uWall[2], uRoof[2], uWin[4], uDark, uRua; uniform float uX, uScan, uHx;
 void main() {
   //PERTO
