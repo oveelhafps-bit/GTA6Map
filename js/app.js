@@ -2364,7 +2364,8 @@ function updateInfo() {
   if (!statCache) statCache = allStats();
   const [f, t] = progress();
   const hint = typeof window.__installHint === 'function' ? window.__installHint() : '';
-  $('infoSub').textContent = f ? `Você já achou ${fmt(f)} de ${fmt(t)}` : hint || 'Toque para opções e créditos';
+  const use = typeof window.__usage === 'function' ? window.__usage() : '';                  // quantas pessoas estão usando: só no aparelho do dono, só no site
+  $('infoSub').textContent = use || (f ? `Você já achou ${fmt(f)} de ${fmt(t)}` : hint || 'Toque para opções e créditos');
 }
 let saveT = 0;
 function saveViewSoon() {
