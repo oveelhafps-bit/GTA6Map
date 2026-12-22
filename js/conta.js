@@ -124,7 +124,7 @@
     box.querySelector('.hide').onclick = () => { set('dono', 0); box.remove(); document.dispatchEvent(new CustomEvent('leonida:refresh')); if (window.LEONIDA) window.LEONIDA.toast('Escondido. Para ver de novo, digite numeros na busca.'); };
   }
   document.addEventListener('leonida:options', () => {
-    const app = document.getElementById('appBox'), cr = document.querySelector('#layers .credits, .credits');
+    const app = document.getElementById('appBox'), cr = [...document.querySelectorAll('#layers .credits')].pop();
     if (cr && !cr.querySelector('.usoNote')) { const p = document.createElement('p'); p.className = 'usoNote'; p.innerHTML = 'Contagem de uso: cada aparelho soma +1 no total e +1 por dia no contador aberto <a href="https://abacus.jasoncameron.dev" target="_blank" rel="noopener">Abacus</a>. Não vai nick, lugar nem o que você marcou.'; cr.appendChild(p); }
     if (!app || !own() || document.getElementById('usoBox')) return;
     const box = document.createElement('div'); box.id = 'usoBox'; app.before(box); paint(); if (Date.now() - atAll > 20e3) refresh(true);
