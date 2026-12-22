@@ -25,9 +25,9 @@ const D = {
   shine: 'M20.5 12v10c0 4.6 1.8 8.2 4.6 10.4',
   palm: 'M31.2 33.5c.5-4.6.7-8.4-.2-12.2 1.6 3.6 2 7.6 2 12.2zM31.2 21c-3.2-2.6-6.6-2.2-8.6.4 3-1 5.6-.8 8.2.6-3.4.2-5.6 2-6 5 2-2.6 4-3.8 6.6-4.2 1.4 2 3.6 3 6.6 2.6-2-.8-3.6-1.8-4.4-3.2 2.8-.2 5 .6 7 2.6-.4-3.4-3-5-6.6-4.4 1.8-1.2 3.6-1.4 5.6-.8-2-2.6-5.6-2.2-8.4 1.4z',
 };
-const tro = (g, on = true, cls = '') => `<svg class="tro ${cls}" viewBox="0 0 64 64" aria-hidden="true">${on
+const tro = (g, on = true, cls = '', bg = '') => `<svg class="tro ${cls}" viewBox="0 0 64 64" aria-hidden="true">${on
   ? `<path d="${D.hand}" fill="none" stroke="url(#tg${g})" stroke-width="3.6" stroke-linecap="round"/><path d="${D.cup}" fill="url(#tg${g})"/><path d="${D.rim}" fill="url(#tg${g})"/><path d="M15.5 10.5h33M19.5 51h25" stroke="#12061f" stroke-opacity=".28" stroke-width="1.4"/><path d="${D.shine}" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round"/><path d="${D.palm}" fill="#12061f" fill-opacity=".62"/>`
-  : `<g fill="none" stroke="${GR[g][1]}" stroke-opacity=".7" stroke-width="2.3" stroke-linejoin="round"><path d="${D.hand}"/><path d="${D.bowl}"/><path d="${D.rim}"/></g>`}</svg>`;
+  : `${bg ? `<path d="${D.cup}${D.rim}" fill="${bg}"/>` : ''}<g fill="none" stroke="${GR[g][1]}" stroke-opacity="${bg ? 1 : 0.7}" stroke-width="2.3" stroke-linejoin="round"><path d="${D.hand}"/><path d="${D.bowl}"/><path d="${D.rim}"/></g>`}</svg>`;
 // o mesmo troféu num canvas, para o cartão de mandar no grupo
 function troCanvas(g, x, y, size) {
   const k = size / 64, gr = g.createLinearGradient(8, 4, 56, 60);
@@ -168,6 +168,8 @@ const RQ = [
   ['bichos', 2, 'Animais estudados', 100, 255, 'Com o binóculo. Cada raça de cachorro e de gato conta, e peixe também.', { c: 'hunting' }],
 ].map(([k, g, nome, need, tot, dica, p, tab]) => ({ k, g, nome, need, tot: tot || need, dica, p, tab }));
 const RK = new Map(RQ.map((r) => [r.k, r]));
+const RIC = { hist: ['flag', '#c45bff'], opc: ['clipboard-list', '#e47cff'], drogas: ['flask-conical', '#e36bff'], joias: ['gem', '#ff8c2d'], notas: ['banknote', '#2de2c0'], cofres: ['lock', '#f5c542'], veics: ['car', '#ff3b6b'], estilos: ['shirt', '#ff6bd5'], ourocor: ['medal', '#ffd23f'], sinuca: ['dice-5', '#2dffb4'], mini: ['flag-triangle-right', '#7dff6b'], desafios: ['swords', '#ff4f7b'], veic: ['car', '#22e6ff'], armas: ['crosshair', '#ffb000'] };
+const reqIc = (r) => RIC[r.k] || (() => { const k = [].concat(r.p.c)[0], c = A.CATS.find((x) => x.k === k); return c ? [c.i, c.c] : ['target', '#9fe8ff']; })();
 const REST = { billy: 5, andy: 5, reg: 10, gar: 8, gangs9: 9, drone14: 14, acoes: 500, randy: 16, cem: 35 };       // contadores que só os troféus usam
 const FATOS = [
   ['circle-check', 'Nada se perde', 'Nenhum troféu é perdível: dá para fazer tudo depois da história, num jogo só.'],
@@ -243,7 +245,7 @@ const AUTO = {
   randy: () => cars('r').filter((i) => qOf(i).n <= 16 && isDone(i)).length,
   cem: () => RQ.filter((r) => reqOk(r)).length,
 };
-for (const k of ['gangues', 'bancos', 'payday', 'smash', 'lojas', 'waink', 'sub', 'flam', 'corridas', 'mini', 'cestas', 'drones', 'acro', 'bret']) AUTO[k] = () => got(RK.get(k).p);
+for (const k of ['gangues', 'bancos', 'payday', 'smash', 'lojas', 'waink', 'sub', 'flam', 'corridas', 'fina', 'cestas', 'drones', 'acro', 'bret']) AUTO[k] = () => got(RK.get(k).p);
 let memo = new Map();
 const totOf = (k) => (RK.has(k) ? RK.get(k).tot || 1 : REST[k]);
 function auto(k) { if (!AUTO[k] || !A.ready) return 0; if (!memo.has(k)) memo.set(k, clamp(AUTO[k](), 0, totOf(k))); return memo.get(k); }
@@ -264,6 +266,7 @@ function cars(w) {
   return carsC[w];
 }
 const ganho = (w) => cars(w).reduce((s, i) => s + (isDone(i) ? payOf(i) : 0), 0);
+const RASTRO = { n: ['Não tem', 'ok'], s: ['Normal', 'md'], a: ['Avançado', 'hi'], v: ['Varia', 'md'] };
 const carName = (i) => A.nameOf(i).replace(/\s*\(pedido do [^)]+\)\s*$/, '');
 // outros lugares do mapa onde o mesmo modelo aparece parado (o Randy aceita qualquer um igual)
 function alsoAt(i) {
@@ -315,7 +318,7 @@ function fxPill(g, on, small, big, em, btn, act, ms) {
   if (fxEl) fxEl.remove();
   const el = fxEl = document.createElement('div');
   el.id = 'trofFx'; el.className = 'g' + g; el.setAttribute('role', 'status');
-  el.innerHTML = `<span class="cp">${tro(g, on)}<i></i></span><span class="tx"><small>${esc(small)}</small><b>${esc(big)}</b><em>${esc(em)}</em></span><button type="button">${btn}</button>`;
+  el.innerHTML = `<span class="cp">${tro(g, on)}<i></i></span><span class="tx"><small>${esc(small)}</small><b>${esc(big)}</b><em>${esc(em)}</em></span><button type="button"${on ? '' : ' class="go"'}>${btn}</button>`;
   document.body.appendChild(el);
   const bye = () => { if (fxEl !== el) return; el.classList.add('out'); setTimeout(() => { el.remove(); if (fxEl === el) fxEl = null; }, REDUCED ? 0 : 320); };
   el.querySelector('button').onclick = () => { bye(); act(); };
@@ -331,6 +334,8 @@ function unlockFx(list, r0) {
 let festaEl = null;
 function festa() {
   if (festaEl) return;
+  if (fxEl) { fxEl.remove(); fxEl = null; }
+  A.hideToast();
   const el = festaEl = document.createElement('div'), nm = meName();
   el.id = 'platFx'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'pfT');
   el.innerHTML = `<div class="in"><div class="cup"><span class="rays"></span><span class="halo"></span>${tro('L')}<i class="sp a"></i><i class="sp b"></i><i class="sp c"></i></div>
@@ -339,6 +344,7 @@ function festa() {
     <p class="sub">55 de 55 troféus de GTA 6 · ${dataBr(plat() || Date.now())}</p>
     ${nm ? '' : '<label class="nm"><span>Seu nome na placa</span><input maxlength="24" placeholder="Como a galera te chama" autocomplete="nickname" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>'}
     <div class="acts"><button class="act primary" data-f="share">${icon('share-2')}Mandar para os amigos</button><button class="act" data-f="ok">${icon('check')}Pôr no começo do site</button></div></div>`;
+  const cena = document.querySelector('#load svg.scene'); if (cena) { const c = cena.cloneNode(true); c.setAttribute('class', 'cena'); el.prepend(c); }
   document.body.appendChild(el);
   const burst = (x, y, n) => A.confetti(innerWidth * x, innerHeight * y, { n, power: 12, colors: ['#ffffff', '#9fe8ff', '#7db4ff', '#a48bff', '#ff2a6d', '#ffd23f'] });
   if (!REDUCED) [[0.5, 0.42, 90, 500], [0.2, 0.55, 50, 1000], [0.8, 0.55, 50, 1250], [0.5, 0.36, 80, 2000]].forEach(([x, y, n, ms]) => setTimeout(() => { if (festaEl === el) burst(x, y, n); }, ms));
@@ -349,7 +355,7 @@ function festa() {
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-f]'); if (!b) return;
     keep();
-    if (b.dataset.f === 'share') sharePlat(); else { bye(); close(); }
+    if (b.dataset.f === 'share') sharePlat(); else { bye(); close(); if (A.mask) A.clearMask(); }
   });
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.stopPropagation(); bye(); }
@@ -362,15 +368,57 @@ const sharePlat = () => { if (A.shareCard) A.shareCard('platina'); };
 // ================================================================ no mapa
 let hunt = null;
 A.platHunt = () => hunt;
+// “Ver todos no mapa” dos carros: o número da lista em cima de cada pino (os que ficam juntos dividem a mesma plaquinha)
+let nums = null, placas = [];
+const NF = '12.5px Righteous, Archivo, sans-serif';
+A.addLayer({
+  obstacles(obst, L) {
+    placas = [];
+    if (!nums || !A.mask) return;
+    const g = medidor(), m = new Map(), bols = L.mode === 0 ? L.items.filter((q) => q[0].n > 1) : [];
+    for (const [i, t] of nums.l) {
+      if (!A.VIS[i]) continue;
+      const X = A.PX[i], Y = A.PY[i], b = bols.find(([c]) => X >= c.x0 && X <= c.x1 && Y >= c.y0 && Y <= c.y1);
+      const [x, y] = b ? [b[1], b[2]] : A.pinAt(i), k = b ? 'b' + b[1] : 'p' + i;
+      if (x < -30 || x > A.W + 30 || y < -30 || y > A.H + 30) continue;
+      if (!m.has(k)) m.set(k, { x, y, r: b ? 15 : 13, t: [] });
+      m.get(k).t.push([t, isDone(i), i]);
+    }
+    // em cima da bolinha; se já houver outra plaquinha ali, embaixo ou do lado
+    const cheio = [...m.values()].map((p) => [p.x - p.r, p.y - p.r, p.x + p.r, p.y + p.r]), bate = (a) => cheio.some((b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]);
+    for (const p of [...m.values()].sort((a, b) => a.t.length - b.t.length || a.y - b.y)) {
+      const ws = p.t.map((q) => g.measureText(q[0]).width), w = ws.reduce((a, v) => a + v, 0) + (ws.length - 1) * 11 + 13, d = p.r + 13;
+      const cx = clamp(p.x, w / 2 + 4, Math.max(w / 2 + 4, A.W - w / 2 - 4)), lug = [[cx, p.y - d], [cx, p.y + d], [p.x + p.r + 3 + w / 2, p.y], [p.x - p.r - 3 - w / 2, p.y]];
+      const cx2 = lug.map(([x, y]) => [x - w / 2, y - 10, x + w / 2, y + 10]), k = Math.max(0, cx2.findIndex((a) => !bate(a)));
+      cheio.push(cx2[k]); obst.push(cx2[k]); placas.push({ x: lug[k][0], y: lug[k][1], w, ws, t: p.t });
+    }
+  },
+  // tocar em um número abre aquele carro, mesmo com vários na mesma bolinha
+  over(g, now, hits) {
+    if (!placas.length || !nums || !A.mask) return;
+    g.save(); g.font = NF; g.textBaseline = 'middle'; g.textAlign = 'left';
+    for (const p of placas) {
+      const all = p.t.every((q) => q[1]);
+      g.beginPath(); if (g.roundRect) g.roundRect(p.x - p.w / 2, p.y - 10, p.w, 20, 10); else g.rect(p.x - p.w / 2, p.y - 10, p.w, 20);
+      g.fillStyle = all ? '#2dffb4' : '#ffa46b'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#12061f'; g.stroke();
+      g.fillStyle = '#12061f';
+      let x = p.x - p.w / 2 + 6.5;
+      p.t.forEach((q, k) => { if (k) { g.globalAlpha = 0.55; g.fillText('·', x + 3.5, p.y); g.globalAlpha = 1; x += 11; } g.globalAlpha = q[1] && !all ? 0.42 : 1; g.fillText(q[0], x, p.y + 0.5); g.globalAlpha = 1; hits.push([x + p.ws[k] / 2, p.y, 8, 0, q[2]]); x += p.ws[k]; });
+    }
+    g.restore();
+  },
+});
+let med = null;
+function medidor() { if (!med) med = document.createElement('canvas').getContext('2d'); med.font = NF; return med; }
 const SPOILER = 'Esses lugares são de um capítulo mais para a frente (modo sem spoiler ligado em Opções).';
-function showOn(l0, nome) {
+function showOn(l0, nome, carros) {
   const list = l0.filter((i) => A.chapOk(i));
   if (!list.length) { A.toast(l0.length ? SPOILER : 'Esse não tem lugar marcado no mapa.'); return; }
-  if (list.length === 1) { close(); A.select(list[0]); return; }
+  if (list.length === 1) { leave(''); A.select(list[0]); return; }
   const m = new Uint8Array(A.N); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (const i of list) { m[i] = 1; x0 = Math.min(x0, A.PX[i]); x1 = Math.max(x1, A.PX[i]); y0 = Math.min(y0, A.PY[i]); y1 = Math.max(y1, A.PY[i]); }
-  close();
-  A.setMask(m, nome); A.fitBox(x0, y0, x1, y1);
+  leave(nome);
+  A.setMask(m, nome); A.fitBox(x0, y0, x1, y1, undefined, carros ? 26 : 0);
 }
 const ROTA = 40;
 function routeOn(list, nome) {
@@ -378,7 +426,7 @@ function routeOn(list, nome) {
   if (!left.length) { A.toast(falta.length ? SPOILER : 'Você já marcou todos esses no mapa.'); return; }
   const here = A.onde ? A.onde() : null, x = here ? here.x : A.view.cx, y = here ? here.y : A.view.cy;
   const near = left.map((i) => [Math.hypot(A.PX[i] - x, A.PY[i] - y), i]).sort((a, b) => a[0] - b[0]).slice(0, ROTA).map((r) => r[1]);
-  close();
+  leave('Rota: ' + nome);
   hunt = { id: 'plat', nome, ids: near.map((i) => A.REC[i][9]), label: 'Rota: ' + nome };
   A.showHunt(hunt, true);
   A.toast(left.length > ROTA ? `Rota com os ${ROTA} mais perto ${here ? 'de você' : 'daqui'}. Abra um pino e toque em “Próxima da rota”.` : `Rota com ${near.length} parada${near.length === 1 ? '' : 's'}. Abra um pino e toque em “Próxima da rota”.`);
@@ -388,15 +436,22 @@ function routeOn(list, nome) {
 const sheet = $('plat'), body = $('platBody');
 const TABS = [['t', 'Troféus'], ['c', '100%'], ['r', 'Randy', 'car'], ['m', 'Moses', 'car']];
 let tab = 't', open = '', openEt = null, skip = 0, anim = true, arm = '';
+let novo = '', pop = '';                // o que acabou de abrir e o que acabou de ser marcado: só isso se mexe ao redesenhar
+let last = null, bk = null;             // onde a pessoa estava ao fechar, e ao sair para o mapa (para o “Voltar”)
+const GRUPO = { plat: ['t', 'c'], ped: ['r', 'm'] };
 function openPlat(to) {
   if (!A.ready) return;
-  if (to) goTo(to);
+  let y = 0;
+  if (GRUPO[to]) {                      // pelas fichas do topo: continua de onde parou
+    if (last && GRUPO[to].includes(last.tab)) ({ tab, open, y } = last); else { tab = GRUPO[to][0]; open = ''; }
+    to = '';
+  } else if (to === 'volta') { if (bk) ({ tab, open, y } = bk); to = ''; } else if (to) goTo(to);
   A.closeOthers('plat'); A.hideToast();
   store.set('leonida:viuplat', 1);
-  anim = true; memo.clear();
+  anim = !y; memo.clear();
   sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false');
   render();
-  body.scrollTop = 0;
+  body.scrollTop = y;
   if (to) reveal();
   A.syncSheetClass();
 }
@@ -409,9 +464,15 @@ function goTo(to) {
 function reveal() { const el = body.querySelector('[data-o="' + CSS.escape(open) + '"]'); if (el) { const y = el.getBoundingClientRect().top - body.getBoundingClientRect().top; body.scrollTop += y - 70; } }
 function close() {
   if (!sheet.classList.contains('open')) return;
+  last = { tab, open, y: body.scrollTop };
   sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true');
   A.syncSheetClass();
 }
+// saindo para o mapa: guarda o lugar da lista, e o mapa mostra um “Voltar” ao lado do filtro
+function leave(label) { bk = { label, tab, open, y: body.scrollTop }; A.hideToast(); close(); }
+A.platLeave = () => { bk = null; };          // a rota pedida pelo cartão de um item não tem lista para onde voltar
+A.platBack = (label) => (bk && bk.label === label ? (GRUPO.ped.includes(bk.tab) ? 'Lista' : 'Platina') : '');
+document.addEventListener('leonida:mask', (e) => { const l = e.detail && e.detail.label; if (bk && bk.label !== l) bk = null; if (nums && nums.label !== l) { nums = null; A.requestDraw(); } });
 A.openPlat = openPlat;
 A.addSheet('plat', sheet, close);
 $('platClose').onclick = close;
@@ -422,35 +483,73 @@ $('platClose').onclick = close;
   const up = () => { if (y0 == null) return; y0 = null; sheet.style.transition = ''; sheet.style.transform = ''; if (dy > 70) close(); };
   h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
 }
-const bar = (v, need, cls = '') => `<div class="pt ${cls}"><i style="width:${clamp((100 * v) / need, 0, 100).toFixed(1)}%"></i></div>`;
+const bar = (v, need, cls = '', key = '') => `<div class="pt ${cls}"${key ? ` data-b="${key}"` : ''}><i style="width:${clamp((100 * v) / need, 0, 100).toFixed(1)}%"></i></div>`;
+// botões em duas colunas iguais; se sobrar um, o principal ocupa a linha toda
+const acts = (l) => { const x = l.filter(Boolean); return x.length ? `<div class="acts g2${x.length % 2 ? ' odd' : ''}">${x.join('')}</div>` : ''; };
 const nomeT = (t) => (A.prefs.chap && A.prefs.chap < 7 && t.h && t.et > A.prefs.chap && !have(t.n) ? 'Troféu da história' : t.nome);
 const next = () => { const left = T.filter((t) => !have(t.n) && t.n !== 1); return left.length ? left[skip % left.length] : null; };
 
 function render() {
   if (!sheet.classList.contains('open')) return;
+  const antes = medidas();
   $('platTabs').innerHTML = TABS.map(([k, n, ic]) => `<button class="tab" role="tab" data-k="${k}" aria-selected="${k === tab}"${ic ? ` aria-label="Carros do ${n}"` : ''}>${ic ? icon(ic) : ''}${n}</button>`).join('');
   const cl = tab === 'r' || tab === 'm' ? cars(tab).filter((i) => tab === 'm' || qOf(i).n <= 16) : [], w = cl.filter(isDone).length;
   $('platTit').firstChild.nodeValue = { t: 'Rota da platina', c: 'Os 100%', r: 'Carros do Randy', m: 'Carros do Moses' }[tab];
   $('platSub').textContent = tab === 't' ? (plat() ? 'Completa: 55 de 55 troféus' : `${count()} de ${TOTAL} troféus na mão`) : tab === 'c' ? 'Os 35 requisitos que o jogo pede' : w ? `${w} de ${cl.length} entregues` : 'Onde achar cada um e quanto ele paga';
+  const fotos = new Map();
+  if (!anim) for (const im of body.querySelectorAll('img.shot')) if (im.complete && im.naturalWidth) { if (!fotos.has(im.src)) fotos.set(im.src, []); fotos.get(im.src).push(im); }
   body.innerHTML = tab === 't' ? tabTrofeus() : tab === 'c' ? tabCem() : tabCarros(tab);
+  if (fotos.size) for (const im of body.querySelectorAll('img.shot')) { const l = fotos.get(im.src), v = l && l.shift(); if (v) { v.alt = im.alt; im.replaceWith(v); } }
+  body.classList.toggle('calmo', !anim);
   A.wireShots(body);
   body.classList.toggle('stag', anim && !REDUCED);
   if (anim) [...body.children].forEach((el, k) => el.style.setProperty('--i', Math.min(k, 9)));
-  anim = false;
+  mexe(antes);
+  anim = false; novo = ''; pop = '';
+}
+// o que mudou desde o último desenho anda até o valor novo: barras, anel, sol e o número grande
+function medidas() {
+  if (REDUCED || anim || !body.animate) return null;
+  const m = { tab: body.dataset.tab, b: new Map(), n: 0 };
+  for (const el of body.querySelectorAll('[data-b]')) m.b.set(el.dataset.b, el.firstChild.style.width);
+  const h = body.querySelector('[data-n0]'); if (h) m.n = +h.dataset.n0;
+  return m;
+}
+function mexe(a) {
+  body.dataset.tab = tab;
+  if (!a || a.tab !== tab) return;
+  const op = { duration: 700, easing: 'cubic-bezier(.2,.9,.25,1)' };
+  for (const el of body.querySelectorAll('[data-b]')) { const w0 = a.b.get(el.dataset.b), w1 = el.firstChild.style.width; if (w0 && w0 !== w1) el.firstChild.animate([{ width: w0 }, { width: w1 }], op); }
+  const h = body.querySelector('[data-n0]'), n1 = h ? +h.dataset.n0 : 0;
+  if (!h || n1 === a.n) return;
+  const n0 = a.n, t0 = performance.now(), arc = body.querySelector('.ring .arc'), sol = body.querySelector('.ring .sol');
+  if (arc) arc.animate([{ strokeDasharray: arcOf(n0) }, { strokeDasharray: arcOf(n1) }], op);
+  if (sol) sol.animate([{ transform: `translateY(${solY(n0) - solY(n1)}px)` }, { transform: 'none' }], op);
+  const step = (now) => { if (!h.isConnected) return; const t = clamp((now - t0) / 480, 0, 1); h.textContent = Math.round(n0 + (n1 - n0) * (1 - (1 - t) ** 3)); if (t < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
 }
 // ---- aba Troféus
+const ARC = 2 * Math.PI * 46;
+const arcOf = (n) => `${((ARC * n) / TOTAL).toFixed(1)}px ${ARC.toFixed(1)}px`;
+const solY = (n) => 100 - 50 * Math.min(1, n / TOTAL);
+function solRing(n) {
+  const y = solY(n), faixa = (d, h) => `<path d="M20 ${(y + d).toFixed(1)}h64v${h}H20z"/>`;
+  return `<svg class="ring" viewBox="0 0 104 104" aria-hidden="true"><clipPath id="prC"><circle cx="52" cy="52" r="41"/></clipPath><clipPath id="prH"><path d="M0 0h104v75H0z"/></clipPath>
+    <g clip-path="url(#prC)"><path d="M0 0h104v104H0z" fill="url(#prSky)"/><g fill="#fff"><circle cx="32" cy="27" r=".9"/><circle cx="70" cy="22" r=".8"/><circle cx="80" cy="40" r=".7"/><circle cx="24" cy="46" r=".7"/></g>
+      <g clip-path="url(#prH)"><g class="sol"><circle cx="52" cy="${y.toFixed(1)}" r="29" fill="url(#vcSun)"/><g fill="#4a1a66">${faixa(5, 1.6)}${faixa(11, 2.4)}${faixa(17, 3.2)}${faixa(23, 4)}</g></g></g>
+      <path d="M0 75h104v29H0z" fill="#1c0a3c"/><path d="M0 75h104M0 80.500h104M0 88h104M52 75v29M52 75 28 104M52 75l24 29M52 75-6 104M52 75l58 29" fill="none" stroke="#ff2a6d" stroke-opacity=".6" stroke-width=".9"/></g>
+    <circle cx="52" cy="52" r="46" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="6.500"/>${n ? `<circle class="arc" cx="52" cy="52" r="46" fill="none" stroke="url(#tgL)" stroke-width="6.500" stroke-linecap="round" style="stroke-dasharray:${arcOf(n)}" transform="rotate(-90 52 52)"/>` : ''}</svg>`;
+}
 function heroHtml() {
   const n = count(), p = plat(), gs = { B: 0, P: 0, O: 0, L: 0 };
   for (const t of T) if (have(t.n)) gs[t.g]++;
-  const R = 46, C = 2 * Math.PI * R;
-  const ring = `<svg class="ring" viewBox="0 0 104 104" aria-hidden="true"><circle cx="52" cy="52" r="${R}" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="7"/>${n ? `<circle cx="52" cy="52" r="${R}" fill="none" stroke="url(#tgL)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${((C * n) / TOTAL).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 52 52)"/>` : ''}</svg>`;
   const grades = ['L', 'O', 'P', 'B'].map((g) => `<span class="g${g}${gs[g] === GT[g] ? ' full' : ''}" title="${GR[g][2]}">${tro(g, gs[g] > 0)}<b>${gs[g]}</b><small>/${GT[g]}</small></span>`).join('');
-  if (p) return `<div class="phero won"><div class="pcup"><span class="halo"></span>${tro('L')}</div><div class="tx"><small>Platina conquistada</small><h3>${esc(meName() || 'GTA 6')}</h3><p>${dataBr(p)} · 55 de 55 troféus</p></div>
-      <div class="acts"><button class="act primary" data-p="share">${icon('share-2')}Mandar para os amigos</button><button class="act" data-p="festa">${icon('sparkles')}Ver a festa</button></div>
+  if (p) return `<div class="phero won"><svg class="palms" viewBox="0 0 150 120" aria-hidden="true"><use href="#vcPalm" x="8" y="22" width="68" height="106"/><use href="#vcPalm" x="70" y="0" width="82" height="128"/></svg><div class="pcup"><span class="halo"></span>${tro('L')}</div><div class="tx"><small>Platina conquistada</small><h3>${esc(meName() || 'GTA 6')}</h3><p>${dataBr(p)} · 55 de 55 troféus</p></div>
+      ${acts([`<button class="act primary" data-p="share">${icon('share-2')}Mandar para os amigos</button>`, `<button class="act" data-p="festa">${icon('sparkles')}Ver a festa</button>`, `<button class="act" data-p="link">${icon('link')}Mandar a rota</button>`])}
       <details class="padj"><summary>${icon('pencil')}Ajustar a placa</summary><label><span>Nome na placa</span><input data-in="nm" maxlength="24" value="${esc(S.nm || meName())}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
         <label><span>Dia da platina</span><input data-in="pt" type="date" min="2026-11-19" max="${isoDay(Date.now())}" value="${isoDay(p)}"></label>
         <label class="sw1"><input data-in="hide" type="checkbox"${S.hide ? '' : ' checked'}><span>Mostrar no começo do site</span></label></details></div>`;
-  return `<div class="phero"><div class="pcup">${ring}${tro('L', false)}</div><div class="tx"><h3><b>${n}</b> de ${TOTAL}</h3><p>${n ? `Faltam ${TOTAL - n} para a platina` : 'Marque os troféus que você já ganhou e siga a rota'}</p><div class="pgr">${grades}</div></div></div>`;
+  return `<div class="phero"><div class="pcup">${solRing(n)}${tro('L', false, '', 'rgba(18,6,31,.5)')}</div><div class="tx"><h3><b data-n0="${n}">${n}</b> de ${TOTAL}</h3><p>${n ? `Faltam ${TOTAL - n} para a platina` : 'Marque os troféus que você já ganhou e siga a rota'}</p></div><div class="pgr">${grades}</div></div>`;
 }
 const isoDay = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function muralHtml() {
@@ -459,10 +558,10 @@ function muralHtml() {
   ps.sort((a, b) => (b.pt ? 1 : 0) - (a.pt ? 1 : 0) || (a.pt && b.pt ? a.pt - b.pt : 0) || b.n - a.n);
   return `<div class="grp"><h3>Corrida da platina</h3><span class="gnote" style="margin:0">seus amigos</span></div><div class="pmur">${ps.slice(0, 8).map((p, k) => `<div class="pm${p.me ? ' me' : ''}${p.pt ? ' won' : ''}"><span class="k">${k + 1}º</span>${p.ava}<span class="tx"><b>${esc(p.nome)}${p.me ? ' (você)' : ''}</b>${p.pt ? `<span>Platinou em ${dataBr(p.pt)}</span>` : bar(p.n, TOTAL)}</span>${p.pt ? tro('L') : `<span class="num">${p.n}</span>`}</div>`).join('')}</div>`;
 }
-function whereBtns(p, nome, key) {
-  const l = pins(p); if (!l.length) return '';
-  if (l.length === 1) return `<button class="act" data-p="ir" data-i="${l[0]}">${icon('navigation')}Ir até lá</button><button class="act" data-p="pino" data-i="${l[0]}">${icon('map-pin')}Ver no mapa</button>`;
-  return `<button class="act" data-p="mapa" data-o="${key}">${icon('map')}Ver no mapa (${fmt(l.length)})</button><button class="act" data-p="rota" data-o="${key}">${icon('route')}Montar a rota</button>`;
+function whereBtns(p, key) {
+  const l = pins(p); if (!l.length) return [];
+  if (l.length === 1) return [`<button class="act" data-p="ir" data-i="${l[0]}">${icon('navigation')}Ir até lá</button>`, `<button class="act" data-p="pino" data-i="${l[0]}">${icon('map-pin')}Ver no mapa</button>`];
+  return [`<button class="act" data-p="mapa" data-o="${key}">${icon('map')}Ver no mapa<small>${fmt(l.length)}</small></button>`, `<button class="act" data-p="rota" data-o="${key}">${icon('route')}Montar a rota</button>`];
 }
 function stepper(k, need) {
   const v = val(k), tot = totOf(k);
@@ -475,33 +574,36 @@ function troDetail(t) {
   let h = `<p class="how">${esc(t.como)}</p>`;
   if (t.s && !on) h += subHtml(t.s);
   if (prog && !on && !t.s && t.c[0] !== 'cem' && t.c[0] !== 'randy') h += stepper(t.c[0], t.c[1]);
-  if (prog && !on) h += bar(prog[0], prog[1]);
+  if (prog && !on) h += bar(prog[0], prog[1], '', 'd' + t.n);
   if (t.d) h += `<p class="tip">${icon('lightbulb')}<span>${esc(t.d)}</span></p>`;
   if (t.h) h += S.sp ? `<p class="tip">${icon('flag')}<span>${esc(t.h)}</span></p>` : `<button type="button" class="spoil" data-p="spoil">${icon('eye')}Mostrar qual missão é (spoiler)</button>`;
   h += `<p class="meta"><span>${icon('key-round')}${esc(t.q)}</span><span>${icon('users')}${pct(t.r)} já têm</span>${nomeT(t) === t.nome ? `<span class="en">Em inglês: ${esc(t.en)}</span>` : ''}</p>`;
-  h += `<div class="acts">${t.n === 1 ? '' : on ? `<button class="act done" data-p="un" data-n="${t.n}">${icon('undo-2')}${arm === 'u' + t.n ? 'Toque de novo' : 'Desmarcar'}</button>` : `<button class="act primary" data-p="mark" data-n="${t.n}">${icon('trophy')}Consegui</button>`}${t.tab ? `<button class="act" data-p="tab" data-k="${t.tab}">${icon(t.tab === 'c' ? 'clipboard-list' : 'car')}${t.tab === 'c' ? 'Ver os 35 requisitos' : 'Ver a lista de carros'}</button>` : ''}${whereBtns(t.p, t.nome, 't' + t.n)}</div>`;
-  return h;
+  const main = t.n === 1 ? '' : on ? `<button class="act" data-p="un" data-n="${t.n}">${icon('undo-2')}${arm === 'u' + t.n ? 'Toque de novo' : 'Desmarcar'}</button>` : `<button class="act primary" data-p="mark" data-n="${t.n}">${icon('trophy')}Consegui</button>`;
+  return h + acts([main, t.tab && `<button class="act" data-p="tab" data-k="${t.tab}">${icon(t.tab === 'c' ? 'clipboard-list' : 'car')}${t.tab === 'c' ? 'Ver os 35' : 'Ver os carros'}</button>`, ...whereBtns(t.p, 't' + t.n)]);
 }
 function troRow(t) {
   const on = have(t.n), k = 't' + t.n, op = open === k;
   const prog = !on && t.c ? [val(t.c[0]), t.c[1]] : !on && t.s ? [subN(t.s), SUB[t.s].need] : null, hit = prog && prog[0] >= prog[1];
-  return `<div class="tr g${t.g}${on ? ' on' : ''}${op ? ' op' : ''}${hit ? ' hit' : ''}" data-o="${k}">
-    <div class="th"><button type="button" class="tm" data-p="open" data-o="${k}" aria-expanded="${op}">${tro(t.g, on)}<span class="tx"><b>${esc(nomeT(t))}</b><span>${on ? 'Conquistado em ' + dataBr(S.t[t.n]) : op ? 'Troféu de ' + GR[t.g][0] : esc(t.como)}</span>${prog && prog[0] > 0 ? `<em>${hit ? 'Meta batida: já ganhou no jogo?' : fmt(prog[0]) + ' de ' + fmt(prog[1])}</em>` : ''}</span></button>
+  return `<div class="tr g${t.g}${on ? ' on' : ''}${op ? ' op' : ''}${hit ? ' hit' : ''}${novo === k ? ' new' : ''}${pop === k ? ' pop' : ''}" data-o="${k}">
+    <div class="th"><button type="button" class="tm" data-p="open" data-o="${k}" aria-expanded="${op}">${tro(t.g, on)}<span class="tx"><b>${esc(nomeT(t))}</b><span>${on ? 'Conquistado em ' + dataBr(S.t[t.n]) : op ? 'Troféu de ' + GR[t.g][0] : esc(t.como)}</span>${prog && prog[0] > 0 ? `<em>${hit ? 'Meta batida: já ganhou no jogo?' : fmt(prog[0]) + ' de ' + fmt(prog[1])}</em>${hit ? '' : bar(prog[0], prog[1], 'fina', 'l' + t.n)}` : ''}</span></button>
     ${t.n === 1 ? '' : `<button type="button" class="tk" data-p="${on ? 'un' : 'mark'}" data-n="${t.n}" aria-pressed="${on}" aria-label="${on ? 'Desmarcar' : 'Consegui'}: ${esc(t.nome)}">${arm === 'u' + t.n ? '?' : on ? icon('check') : ''}</button>`}</div>
     ${op ? `<div class="tb">${troDetail(t)}</div>` : ''}</div>`;
 }
+let nxWas = 0;
 function tabTrofeus() {
   const nx = next();
   if (!openEt) openEt = new Set([nx ? nx.et : 7]);
   let h = heroHtml() + muralHtml();
-  if (nx) h += `<div class="pnext g${nx.g}"><div class="lb"><span>Próximo passo</span><button type="button" data-p="skip">${icon('shuffle')}Ver outro</button></div><div class="nh">${tro(nx.g)}<div><h3>${esc(nomeT(nx))}</h3><p>${ET[nx.et - 1].t} · ${GR[nx.g][2].toLowerCase()}</p></div></div>${troDetail(nx)}</div>`;
-  h += `<details class="pfat"><summary>${icon('info')}<span>Antes de começar<small>Nada se perde, sem trapaça, umas 200 horas</small></span>${icon('chevron-down')}</summary><ul>${FATOS.map(([i, t, d]) => `<li>${icon(i)}<span><b>${esc(t)}</b>${esc(d)}</span></li>`).join('')}</ul></details>`;
+  if (nx) h += `<div class="pnext g${nx.g}${nxWas && nxWas !== nx.n && !anim ? ' new' : ''}"><div class="lb"><span>Próximo passo</span><button type="button" data-p="skip">${icon('shuffle')}Ver outro</button></div><div class="nh">${tro(nx.g)}<div><h3>${esc(nomeT(nx))}</h3><p>${ET[nx.et - 1].t} · ${GR[nx.g][2].toLowerCase()}</p></div></div>${troDetail(nx)}</div>`;
+  nxWas = nx ? nx.n : 0;
+  if (!plat()) h += `<details class="pfat"><summary>${icon('info')}<span>Antes de começar<small>Nada se perde, sem trapaça, umas 200 horas</small></span>${icon('chevron-down')}</summary><ul>${FATOS.map(([i, t, d]) => `<li>${icon(i)}<span><b>${esc(t)}</b>${esc(d)}</span></li>`).join('')}</ul></details>`;
+  const fst = T.find((t) => !have(t.n) && t.n !== 1), here = fst ? fst.et : 7;
   ET.forEach((e, k) => {
-    const n = k + 1, l = T.filter((t) => t.et === n), d = l.filter((t) => have(t.n)).length, op = openEt.has(n), full = d === l.length;
-    h += `<section class="pet${op ? ' op' : ''}${full ? ' full' : ''}"><button type="button" class="eh" data-p="et" data-k="${n}" aria-expanded="${op}"><span class="nb">${full ? icon('check') : n}</span><span class="tx"><b>${esc(e.t)}</b><span>${esc(e.s)}</span></span><span class="ct">${d}/${l.length}</span>${icon('chevron-down')}</button>
-      ${op ? `<div class="eb"><p class="ed">${esc(e.d)}</p>${l.map(troRow).join('')}${d < l.length - (n === 7 ? 1 : 0) ? `<button type="button" class="mini all" data-p="all" data-k="${n}">${arm === 'e' + n ? 'Toque de novo para marcar todos' : 'Já fiz tudo desta etapa'}</button>` : ''}</div>` : ''}</section>`;
+    const n = k + 1, l = T.filter((t) => t.et === n), d = l.filter((t) => have(t.n)).length, op = openEt.has(n), full = d === l.length, now = !full && n === here;
+    h += `<section class="pet${op ? ' op' : ''}${full ? ' full' : ''}${now ? ' now' : ''}"><button type="button" class="eh" data-p="et" data-k="${n}" aria-expanded="${op}"><span class="nb">${full ? icon('check') : n}</span><span class="tx"><b>${esc(e.t)}</b><span>${now ? '<u>Você está aqui</u> · ' : ''}${esc(e.s)}</span>${d && !full ? bar(d, l.length, 'fina', 'e' + n) : ''}</span><span class="ct">${d}/${l.length}</span>${icon('chevron-down')}</button>
+      ${op ? `<div class="eb${novo === 'e' + n ? ' new' : ''}"><p class="ed">${esc(e.d)}</p>${l.map(troRow).join('')}${d < l.length - (n === 7 ? 1 : 0) ? `<button type="button" class="mini all" data-p="all" data-k="${n}">${arm === 'e' + n ? 'Toque de novo para marcar todos' : 'Já fiz tudo desta etapa'}</button>` : ''}</div>` : ''}</section>`;
   });
-  h += `<div class="acts pend"><button class="act" data-p="link">${icon('share-2')}Compartilhar esta rota</button>${plat() ? '' : `<button class="act" data-p="tudo">${icon('trophy')}${arm === 'tudo' ? 'Toque de novo: marcar os 55' : 'Já tenho a platina'}</button>`}${count() ? `<button class="act warn" data-p="zera">${icon('undo-2')}${arm === 'zera' ? 'Toque de novo para apagar' : 'Zerar os troféus'}</button>` : ''}</div>
+  h += `${acts([plat() ? '' : `<button class="act" data-p="link">${icon('share-2')}Compartilhar esta rota</button>`, plat() ? '' : `<button class="act" data-p="tudo">${icon('trophy')}${arm === 'tudo' ? 'Marcar os 55?' : 'Já platinei'}</button>`, count() ? `<button class="act warn" data-p="zera">${icon('undo-2')}${arm === 'zera' ? 'Apagar mesmo?' : 'Zerar troféus'}</button>` : ''])}
     <p class="gnote">O mapa não lê a sua conta do PlayStation nem do Xbox: quem marca é você. Tudo fica neste aparelho e entra no backup do Perfil.</p>${fontes()}`;
   return h;
 }
@@ -512,16 +614,18 @@ const fontes = () => `<p class="gnote">Conferido em 22/12/2026 nos guias ${links
 
 // ---- aba 100%
 function reqRow(r) {
-  const v = val(r.k), ok = reqOk(r), k = 'k' + r.k, op = open === k, chk = !r.need;
-  return `<div class="tr rq${ok ? ' on' : ''}${op ? ' op' : ''}" data-o="${k}"><div class="th"><button type="button" class="tm" data-p="open" data-o="${k}" aria-expanded="${op}"><span class="tx"><b>${esc(r.nome)}</b>${chk ? '' : bar(ok ? r.need : v, r.need)}</span>${chk ? '' : ok ? `<span class="tk st">${icon('check')}</span>` : `<span class="nm">${fmt(v)}<small>/${fmt(r.need)}</small></span>`}</button>
+  const v = val(r.k), ok = reqOk(r), k = 'k' + r.k, op = open === k, chk = !r.need, [ic, c] = reqIc(r);
+  return `<div class="tr rq${ok ? ' on' : ''}${op ? ' op' : ''}${novo === k ? ' new' : ''}${pop === k ? ' pop' : ''}" data-o="${k}"><div class="th"><button type="button" class="tm" data-p="open" data-o="${k}" aria-expanded="${op}"><span class="badge" style="--c:${c}">${icon(ic)}</span><span class="tx"><b>${esc(r.nome)}</b>${chk ? '' : bar(ok ? r.need : v, r.need, '', 'r' + r.k)}</span>${chk ? '' : ok ? `<span class="tk st">${icon('check')}</span>` : `<span class="nm">${fmt(v)}<small>/${fmt(r.need)}</small></span>`}</button>
     ${chk ? `<button type="button" class="tk" data-p="chk" data-k="${r.k}" aria-pressed="${ok}" aria-label="Feito: ${esc(r.nome)}">${ok ? icon('check') : ''}</button>` : ''}</div>
-    ${op ? `<div class="tb"><p class="how">${esc(r.dica)}</p>${chk ? '' : stepper(r.k, r.need)}${AUTO[r.k] && !chk ? `<p class="gnote">${icon('map-pin')} Já conta o que você marca no mapa. Use os botões para acertar.</p>` : ''}<div class="acts">${r.tab ? `<button class="act" data-p="tab" data-k="${r.tab}">${icon('car')}Ver a lista de carros</button>` : ''}${whereBtns(r.p, r.nome, k)}</div></div>` : ''}</div>`;
+    ${op ? `<div class="tb"><p class="how">${esc(r.dica)}</p>${chk ? '' : stepper(r.k, r.need)}${AUTO[r.k] && !chk ? `<p class="gnote">${icon('map-pin')} Já conta o que você marca no mapa. Use os botões para acertar.</p>` : ''}${acts([r.tab && `<button class="act" data-p="tab" data-k="${r.tab}">${icon('car')}Ver os carros</button>`, ...whereBtns(r.p, k)])}</div>` : ''}</div>`;
 }
 function tabCem() {
   const d = RQ.filter(reqOk).length, all = d === RQ.length;
-  let h = `<div class="phero cem"><div class="tx"><h3><b>${d}</b> de 35</h3><p>${all ? (have(14) ? 'Troféu Longa estrada na mão. O resto é só passear.' : 'Tudo pronto: confira os 100% no jogo e marque o troféu.') : 'requisitos dos 100%, que dão o troféu de ouro Longa estrada'}</p></div>${tro('O', have(14))}${bar(d, 35, 'big')}${all && !have(14) ? `<div class="acts"><button class="act primary" data-p="mark" data-n="14">${icon('trophy')}Consegui os 100%</button></div>` : ''}</div>`;
-  h += RG.map((g, k) => { const l = RQ.filter((r) => r.g === k); return `<div class="grp"><h3>${g}</h3><span class="gnote" style="margin:0">${l.filter(reqOk).length} de ${l.length}</span></div><div class="prq">${l.map(reqRow).join('')}</div>`; }).join('');
-  return h + `<p class="gnote">Onde aparece “de 34” em vez do total, é porque o jogo não pede todos. Lista conferida em 22/12/2026 no guia de 100% da ${linksOf([FONTE[1]])}.</p>`;
+  let h = `<div class="phero cem"><div class="tx"><h3><b data-n0="${d}">${d}</b> de 35</h3><p>${all ? (have(14) ? 'Troféu Longa estrada na mão. O resto é só passear.' : 'Tudo pronto: confira os 100% no jogo e marque o troféu.') : 'Os 35 valem o ouro Longa estrada'}</p></div>${tro('O', have(14))}${bar(d, 35, 'big', 'cem')}${all && !have(14) ? acts([`<button class="act primary" data-p="mark" data-n="14">${icon('trophy')}Consegui os 100%</button>`]) : ''}</div>`;
+  const perto = RQ.filter((r) => r.need > 1 && !reqOk(r) && val(r.k) >= r.need * 0.3).sort((a, b) => val(b.k) / b.need - val(a.k) / a.need).slice(0, 3);
+  if (perto.length) h += `<div class="grp"><h3>Mais perto de fechar</h3></div><div class="pperto n${perto.length}">${perto.map((r) => { const [ic, c] = reqIc(r); return `<button type="button" data-p="salta" data-o="k${r.k}"><span class="badge" style="--c:${c}">${icon(ic)}</span><b>${esc(r.nome)}</b><span>${r.need - val(r.k) === 1 ? 'Falta 1' : 'Faltam ' + fmt(r.need - val(r.k))}</span></button>`; }).join('')}</div>`;
+  h += RG.map((g, k) => { const l = RQ.filter((r) => r.g === k), f = l.filter(reqOk).length; return `<div class="grp"><h3>${g}</h3><span class="gnote" style="margin:0">${f} de ${l.length}</span></div><div class="prq">${l.map(reqRow).join('')}</div>`; }).join('');
+  return h + `<p class="gnote">Quando a meta é menor que o total, é porque o jogo não pede todos. Lista conferida em 22/12/2026 no guia de 100% da ${linksOf([FONTE[1]])}.</p>`;
 }
 
 // ---- abas dos carros
@@ -533,20 +637,24 @@ const QUEM = {
     regras: ['Tem que ser exatamente o veículo que ele pediu, no lugar que ele mandou.', 'Ele só aceita carro sem rastreador e recusa o que foi roubado perto demais da oficina.', 'Cada um tem preço fixo, com um bônus se chegar inteiro.'],
     fim: 'Depois do sexto, espere um ou dois dias do jogo: ele manda mensagem e deixa o Sultan dele de presente na garagem pequena, ao lado da oficina.', extra: '' },
 };
+// o código da porta, em teclas
+const codHtml = (k) => (k ? `<div class="cod"><small>Código da porta</small><b>${[...String(k)].map((x) => `<i>${x}</i>`).join('')}</b></div>` : '');
 function carRow(i) {
   const q = qOf(i), on = isDone(i), k = 'v:' + A.REC[i][9], op = open === k, sh = A.shotUrl(q.f ? A.IDX.get(q.f) : i), c = A.CATS[A.PC[i]];
-  const num = q.n > 16 ? '★' : q.w === 'm' && !q.n ? '★' : q.n, also = q.w === 'r' && op ? alsoAt(i) : [];
-  return `<div class="tr car${on ? ' on' : ''}${op ? ' op' : ''}" data-o="${k}"><div class="th"><button type="button" class="tm" data-p="open" data-o="${k}" aria-expanded="${op}"><span class="hthumb shotbox"><span class="badge" style="--c:${c.c}">${icon('car')}</span>${sh ? `<img class="shot" src="${esc(sh)}" alt="" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer">` : ''}<u>${num}</u></span><span class="tx"><b>${esc(carName(i))}</b><span>${icon('map-pin')}${esc(A.areaOf(i))}</span><em>${money(payOf(i))}${q.k ? ` · código ${q.k}` : ''}</em></span></button>
+  const num = q.n > 16 || !q.n ? '★' : q.n, also = q.w === 'r' && op ? alsoAt(i) : [], ra = RASTRO[(A.REC[i][15].v || [])[2]];
+  const img = (cls, alt) => (sh ? `<img class="shot" src="${esc(sh)}" alt="${alt}" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer">` : '');
+  return `<div class="tr car${on ? ' on' : ''}${op ? ' op' : ''}${novo === k ? ' new' : ''}${pop === k ? ' pop' : ''}" data-o="${k}"><div class="th"><button type="button" class="tm" data-p="open" data-o="${k}" aria-expanded="${op}"><span class="hthumb shotbox"><span class="badge" style="--c:${c.c}">${icon('car')}</span>${img('', '')}<u>${num}</u></span><span class="tx"><b>${esc(carName(i))}</b><span>${icon('map-pin')}<i>${esc(A.areaOf(i))}</i></span><em>${on ? '+ ' : ''}${money(payOf(i))}${q.k && !on ? ` · código ${q.k}` : ''}</em></span></button>
     <button type="button" class="tk" data-p="car" data-i="${i}" aria-pressed="${on}" aria-label="${on ? 'Desmarcar' : 'Entreguei'}: ${esc(carName(i))}">${on ? icon('check') : ''}</button></div>
-    ${op ? `<div class="tb">${sh ? `<div class="cphoto shotbox"><img class="shot" src="${esc(sh)}" alt="${esc(carName(i))} no jogo" loading="lazy" decoding="async" crossorigin="anonymous" referrerpolicy="no-referrer"></div>` : ''}<p class="how">${esc(descOf(i))}</p>${q.k ? `<p class="code">${icon('lock')}Código da porta <b>${q.k}</b></p>` : ''}
-      <div class="acts"><button class="act ${on ? 'done' : 'primary'}" data-p="car" data-i="${i}">${icon(on ? 'circle-check' : 'check')}${on ? 'Entregue' : 'Entreguei'}</button><button class="act" data-p="ir" data-i="${i}">${icon('navigation')}Ir até lá</button><button class="act" data-p="pino" data-i="${i}">${icon('map-pin')}Ver no mapa</button>${also.length ? `<button class="act" data-p="outros" data-i="${i}">${icon('map')}Outros lugares (${also.length})</button>` : ''}</div></div>` : ''}</div>`;
+    ${op ? `<div class="tb">${sh ? `<div class="cphoto shotbox">${img('', esc(carName(i)) + ' no jogo')}<u>${num}</u></div>` : ''}<p class="how">${esc(descOf(i))}</p>
+      <div class="cfact"><div><small>Paga uns</small><b>${money(payOf(i))}</b></div>${ra ? `<div class="${ra[1]}"><small>Rastreador</small><b>${ra[0]}</b></div>` : ''}${codHtml(q.k)}</div>
+      ${acts([`<button class="act ${on ? 'done' : 'primary'}" data-p="car" data-i="${i}">${icon(on ? 'circle-check' : 'check')}${on ? 'Entregue' : 'Entreguei'}</button>`, `<button class="act" data-p="ir" data-i="${i}">${icon('navigation')}Ir até lá</button>`, `<button class="act" data-p="pino" data-i="${i}">${icon('map-pin')}Ver no mapa</button>`, also.length ? `<button class="act" data-p="outros" data-i="${i}">${icon('map')}Outros ${also.length} lugares</button>` : ''])}</div>` : ''}</div>`;
 }
 function tabCarros(w) {
   const Q = QUEM[w], l = cars(w), main = l.filter((i) => (w === 'r' ? qOf(i).n <= 16 : true)), sp = l.filter((i) => w === 'r' && qOf(i).n > 16);
   const d = main.filter(isDone).length, g = ganho(w), left = l.filter((i) => !isDone(i)), loja = A.IDX.get(LOJA[w]);
-  let h = `<div class="phero carh"><div class="tx"><h3><b>${d}</b> de ${main.length}</h3><p>${g ? `Você já fez uns ${money(g)} com o ${Q.nome}` : `Os ${main.length} valem uns ${money(main.reduce((s, i) => s + payOf(i), 0))}`}</p></div>${bar(d, main.length, 'big')}
+  let h = `<div class="phero carh"><div class="tx"><h3><b data-n0="${d}">${d}</b> de ${main.length}</h3><p>carros entregues</p></div><div class="grana"><small>${g ? 'Você já fez uns' : 'A lista vale uns'}</small><b>${money(g || main.reduce((s, i) => s + payOf(i), 0))}</b></div>${bar(d, main.length, 'big', 'c' + w)}
       <p class="how">${esc(Q.q)}</p>
-      <div class="acts"><button class="act primary" data-p="rota" data-o="cars${w}">${icon('route')}Montar a rota</button><button class="act" data-p="mapa" data-o="cars${w}">${icon('map')}Ver todos no mapa</button>${loja != null ? `<button class="act" data-p="ir" data-i="${loja}">${icon('store')}Ir ao ${Q.nome}</button>` : ''}</div></div>`;
+      ${acts([left.length ? `<button class="act primary" data-p="rota" data-o="cars${w}">${icon('route')}Montar a rota</button>` : '', `<button class="act" data-p="mapa" data-o="cars${w}">${icon('map')}Todos no mapa</button>`, loja != null ? `<button class="act" data-p="ir" data-i="${loja}">${icon('store')}Ir até o ${Q.nome}</button>` : ''])}</div>`;
   if (!left.length) h += `<div class="gcard hl"><h3>${icon('trophy')}Lista fechada</h3><p>${esc(Q.fim)}</p></div>`;
   h += `<div class="prq cars">${main.map(carRow).join('')}</div>`;
   if (sp.length) h += `<div class="grp"><h3>Pedidos especiais</h3><span class="gnote" style="margin:0">fora dos 16</span></div><div class="prq cars">${sp.map(carRow).join('')}</div>`;
@@ -572,33 +680,36 @@ body.addEventListener('click', (e) => {
   const b = e.target.closest('[data-p]'); if (!b) return;
   const d = b.dataset, i = +d.i;
   switch (d.p) {
-    case 'open': open = open === d.o ? '' : d.o; keepRender(); if (open) { const el = body.querySelector('.tr.op'); if (el) { const r = el.getBoundingClientRect(), R = body.getBoundingClientRect(); if (r.bottom > R.bottom) body.scrollTop += Math.min(r.top - R.top - 8, r.bottom - R.bottom + 14); } } break;
-    case 'et': { const k = +d.k; if (openEt.has(k)) openEt.delete(k); else openEt.add(k); keepRender(); break; }
+    case 'open': open = open === d.o ? '' : d.o; novo = open; keepRender(); if (open) { const el = body.querySelector('.tr.op'); if (el) { const r = el.getBoundingClientRect(), R = body.getBoundingClientRect(); if (r.bottom > R.bottom) body.scrollTop += Math.min(r.top - R.top - 8, r.bottom - R.bottom + 14); } } break;
+    case 'et': { const k = +d.k; if (openEt.has(k)) openEt.delete(k); else { openEt.add(k); novo = 'e' + k; } keepRender(); break; }
+    case 'salta': open = novo = d.o; keepRender(); { const el = body.querySelector('.tr.op'); if (el) body.scrollTo({ top: body.scrollTop + el.getBoundingClientRect().top - body.getBoundingClientRect().top - 70, behavior: REDUCED ? 'auto' : 'smooth' }); } break;
     case 'skip': skip++; keepRender(); break;
-    case 'mark': { const n = +d.n; skip = 0; award([n]); break; }
+    case 'mark': { const n = +d.n; skip = 0; pop = 't' + n; award([n]); break; }
     case 'un': if (armed('u' + d.n)) { drop([+d.n]); A.toast('Troféu desmarcado'); } break;
     case 'all': if (armed('e' + d.k)) award(T.filter((t) => t.et === +d.k).map((t) => t.n)); break;
     case 'tudo': if (armed('tudo')) award(T.map((t) => t.n)); break;
     case 'zera': if (armed('zera')) { S = clean(null); memo.clear(); openEt = null; skip = 0; save(); A.toast('Troféus zerados. O que você marcou no mapa continua.'); } break;
     case 'inc': setVal(d.k, val(d.k) + 1); save(); break;
     case 'dec': setVal(d.k, val(d.k) - 1); save(); break;
-    case 'chk': { const on = val(d.k) >= 1; setVal(d.k, on ? 0 : 1); save(); if (!on) A.confettiAt(b, { n: 20, power: 6 }); break; }
-    case 'sub': { const k = d.k, j = +d.j, it = SUB[k].it[j], id = Array.isArray(it) ? it[1] : '', on = subHas(k, j), l = new Set(S.s[k] || []); if (on) l.delete(j); else l.add(j); S.s[k] = [...l]; if (id && A.IDX.has(id)) A.setFoundMany([id], !on, true); save(); break; }
+    case 'chk': { const on = val(d.k) >= 1; setVal(d.k, on ? 0 : 1); if (!on) pop = 'k' + d.k; save(); if (!on) A.confettiAt(b, { n: 20, power: 6 }); break; }
+    case 'sub': { const k = d.k, j = +d.j, it = SUB[k].it[j], id = Array.isArray(it) ? it[1] : '', on = subHas(k, j), l = new Set(S.s[k] || []); if (on) l.delete(j); else l.add(j); S.s[k] = [...l]; if (id && A.IDX.has(id)) { meu = true; A.setFoundMany([id], !on, true); memo.clear(); } save(); break; }
     case 'spoil': S.sp = 1; save(); break;
     case 'tab': tab = d.k; open = ''; anim = true; render(); body.scrollTop = 0; break;
-    case 'ir': close(); A.goTo(i); break;
-    case 'pino': close(); A.select(i); break;
-    case 'mapa': showOn(listOf(d.o), (d.o.startsWith('cars') ? '' : 'Platina: ') + nameOfO(d.o)); break;
+    case 'ir': leave('Ir até lá'); A.goTo(i); break;
+    case 'pino': leave(''); A.select(i); break;
+    case 'mapa': showOn(listOf(d.o), (d.o.startsWith('cars') ? '' : 'Platina: ') + nameOfO(d.o), d.o.startsWith('cars')); if (d.o.startsWith('cars') && A.mask) { nums = { label: nameOfO(d.o), l: cars(d.o[4]).map((j) => [j, qOf(j).n > 16 || !qOf(j).n ? '★' : String(qOf(j).n)]) }; A.requestDraw(); } break;
     case 'rota': routeOn(listOf(d.o, true), nameOfO(d.o)); break;
     case 'outros': showOn([i, ...alsoAt(i)], carName(i) + ' para o Randy'); break;
     case 'car': {
       const on = !isDone(i), q = qOf(i);
-      A.setFoundMany([A.REC[i][9]], on, true);
+      meu = true; A.setFoundMany([A.REC[i][9]], on, true);
+      if (on) pop = 'v:' + A.REC[i][9];
+      memo.clear(); keepRender();
       if (!on) { A.toast('Desmarcado'); break; }
       const nb = body.querySelector(`.tr[data-o="v:${A.REC[i][9]}"] .tk`); if (nb) A.confettiAt(nb, { n: 30, power: 7, colors: ['#2dffb4', '#ffd23f', '#ffffff'] });
       const l = cars(q.w).filter((j) => q.w === 'm' || qOf(j).n <= 16), left = l.filter((j) => !isDone(j)).length;
       if (!left && q.w === 'r') S.a[26] = 1;
-      A.toast(left ? `${carName(i)} entregue: ${money(payOf(i))}. Faltam ${left}.` : q.w === 'r' && have(26) ? 'Lista do Randy fechada!' : q.w === 'r' ? 'Os 16 do Randy foram! Agora os pedidos especiais e Delivery Day.' : 'Lista do Moses fechada! O Sultan dele vem de presente.');
+      A.toast(left ? `+ ${money(payOf(i))} · ${left === 1 ? 'falta 1 carro' : `faltam ${left} carros`}` : q.w === 'r' && have(26) ? 'Lista do Randy fechada!' : q.w === 'r' ? 'Os 16 do Randy foram! Agora os pedidos especiais e Delivery Day.' : 'Lista do Moses fechada! O Sultan dele vem de presente.');
       break;
     }
     case 'share': sharePlat(); break;
@@ -626,11 +737,13 @@ async function shareRoute() {
 // ================================================================ no começo do site: a ficha, a placa e o aviso de meta batida
 const topEl = $('platTop');
 function renderChip() {
+  const pd = document.querySelector('#chips .chip[data-id=pedidos] small'); if (pd) pd.textContent = A.pedSub();
   const c = document.querySelector('#chips .chip[data-id=plat]'); if (!c) return;
   c.classList.toggle('won', !!plat());
   const s = c.querySelector('small'); if (s) s.textContent = `${count()}/${TOTAL}`;
 }
 A.platSub = () => `${count()}/${TOTAL}`;
+A.pedSub = () => { const l = [...cars('r'), ...cars('m')]; return l.length ? `${l.filter(isDone).length}/${l.length}` : ''; };
 A.platWon = () => !!plat();
 // quem já platinou: você e os amigos da sala. Fica guardado para a tela de abertura mostrar antes de o mapa carregar.
 function winners() {
@@ -658,16 +771,17 @@ A.platLive = () => {
   if (sig === liveSig) return;                          // os amigos mandam sinal a cada minuto: só redesenha se mudou algum troféu
   liveSig = sig; renderTop(); if (sheet.classList.contains('open') && tab === 't' && !(document.activeElement && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) keepRender();
 };
-let foundT = 0;
+let foundT = 0, meu = false;
 document.addEventListener('leonida:found', () => {
   memo.clear();
   clearTimeout(foundT);
   foundT = setTimeout(() => {
+    renderChip();
     // a conta do mapa chegou na meta de um troféu: avisa uma vez só, e quem confirma é a pessoa
     let hit = null;
     for (const t of T) if (t.c && !have(t.n) && !S.a[t.n] && AUTO[t.c[0]] && auto(t.c[0]) > 0 && val(t.c[0]) >= t.c[1]) { S.a[t.n] = 1; hit = t; }
     if (hit) { store.set(KEY, S); setTimeout(() => { if (hit.n === 26) A.toast('Os 16 carros do Randy foram! Falta a missão Delivery Day para o troféu.'); else if (!have(hit.n)) fxPill(hit.g, false, 'Meta batida no mapa', hit.nome, 'Já ganhou no jogo?', 'Consegui', () => award([hit.n]), 9000); }, 900); }
-    keepRender();
+    if (meu) meu = false; else keepRender();
   }, 60);
 });
 document.addEventListener('leonida:garage', () => { memo.clear(); keepRender(); });
@@ -679,7 +793,7 @@ A.platPin = (i, pinBody) => {
   if (li) { const l = cars(li).filter((j) => li === 'm' || qOf(j).n <= 16); h += `<button type="button" class="hitem inbld platl" data-plat="${li}"><span class="badge" style="--c:#ffa46b">${icon('clipboard-list')}</span><span class="tx"><b>Lista de carros do ${QUEM[li].nome}</b><span>${l.filter(isDone).length} de ${l.length} entregues · onde achar cada um</span></span>${icon('chevron-right')}</button>`; }
   if (q) {
     const Q = QUEM[q.w], tot = q.w === 'r' ? 16 : 6, sub = q.n > 16 ? 'Pedido especial, fora dos 16' : q.n ? `Carro ${q.n} de ${tot} da lista` : 'O primeiro, na missão Daily Driver';
-    h += `${q.k ? `<p class="code">${icon('lock')}Código da porta <b>${q.k}</b></p>` : ''}<button type="button" class="hitem inbld platl" data-plat="v:${esc(A.REC[i][9])}"><span class="badge" style="--c:#ffa46b">${icon('clipboard-list')}</span><span class="tx"><b>Lista de carros do ${Q.nome}</b><span>${sub}</span></span>${icon('chevron-right')}</button>`;
+    h += `${q.k ? `<div class="cfact">${codHtml(q.k)}</div>` : ''}<button type="button" class="hitem inbld platl" data-plat="v:${esc(A.REC[i][9])}"><span class="badge" style="--c:#ffa46b">${icon('clipboard-list')}</span><span class="tx"><b>Lista de carros do ${Q.nome}</b><span>${sub}</span></span>${icon('chevron-right')}</button>`;
   }
   const inP = (p) => p && pins(p) && p.$set.has(i);
   let hits = T.filter((t) => inP(t.p)).sort((a, b) => (have(a.n) ? 1 : 0) - (have(b.n) ? 1 : 0) || pins(a.p).length - pins(b.p).length).slice(0, 2);

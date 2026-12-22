@@ -1675,7 +1675,7 @@ A.onPinSheet = (i, pinBody) => {
     }
     const going = activeHunt === 'ir' && goId === id, gb = document.createElement('button');
     gb.className = 'act' + (going ? ' wished' : ''); gb.innerHTML = icon('navigation') + (going ? 'Parar rota' : 'Ir até lá');
-    gb.onclick = () => goTo(i);
+    gb.onclick = () => { if (A.platLeave) A.platLeave(); goTo(i); };
     acts.insertBefore(gb, acts.firstChild ? acts.firstChild.nextSibling : null);
     if (activeHunt && activeHunt !== 'ir' && route && route.stops.includes(i)) {
       const n = document.createElement('button');

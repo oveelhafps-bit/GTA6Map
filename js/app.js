@@ -172,15 +172,18 @@ function trace(g, P, len, lim) {
   }
 }
 // enquadra uma caixa do mapa na parte livre da tela, já contando com a inclinação da câmera
-function fitBox(x0, y0, x1, y1, bottom = 90) {
-  const top = topInset(), mx = (x0 + x1) / 2, my = (y0 + y1) / 2, px = W / 2, py = top + (H - top - bottom) / 2, k3 = d3Wanted() ? 1 : 0;
-  let s = Math.min((W - 60) / Math.max(200, x1 - x0), (H - top - bottom) / Math.max(200, y1 - y0), 0.9), o = [0, 0];
+// embaixo, o que é enquadrado fica acima da plaquinha do ranking
+function baseInset() { const r = $('rankPill'); return isWide() || lying() || !r || !r.offsetHeight ? 90 : Math.max(90, Math.min(180, H - r.getBoundingClientRect().top + 24)); }
+function fitBox(x0, y0, x1, y1, bottom = baseInset(), over = 0) {
+  const rail = W < 620 ? 56 : 0;      // no celular, os botões da direita não ficam por cima dos pinos
+  const top = topInset() + over, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, px = (W - rail) / 2, py = top + (H - top - bottom) / 2, k3 = d3Wanted() ? 1 : 0;
+  let s = Math.min((W - 60 - rail) / Math.max(200, x1 - x0), (H - top - bottom) / Math.max(200, y1 - y0), 0.9), o = [0, 0];
   for (let n = 0; n < 14; n++) {
     const C = camFor(s, {}, k3); o = offsetAt(px, py, C); if (!C.t) break;
     const cx = mx - o[0], cy = my - o[1]; let ok = true;
     for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
       const dx = x - cx, dy = y - cy, u = dx * C.cb - dy * C.sb, v = dx * C.sb + dy * C.cb, e = C.D + v * C.sp, q = C.f / e, X = W / 2 + u * q, Y = H / 2 - v * C.cp * q;
-      if (e < C.D * 0.2 || X < 26 || X > W - 26 || Y < top - 4 || Y > H - bottom + 4) { ok = false; break; }
+      if (e < C.D * 0.2 || X < 26 || X > W - 26 - rail || Y < top - 4 || Y > H - bottom + 4) { ok = false; break; }
     }
     if (ok) break; s *= 0.93;
   }
@@ -1388,7 +1391,7 @@ function draw(now = performance.now()) {
   drawHotStreet(now);
   for (const ly of LAYERS) if (ly.under) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.under(ctx, now); }
   const layer = pinLayer();
-  for (const ly of LAYERS) if (ly.obstacles) ly.obstacles(layer.obst);
+  for (const ly of LAYERS) if (ly.obstacles) ly.obstacles(layer.obst, layer);
   drawLabels(layer.obst);
   drawPins(now, layer);
   for (const ly of LAYERS) if (ly.over) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.over(ctx, now, hits); }
@@ -1928,14 +1931,15 @@ function renderChips() {
     const c0 = ch.cats ? CATS[CI[ch.cats[0]]] : null;
     const col = ch.color || (c0 && c0.c);
     const ic = ch.icon || (c0 && c0.i);
-    const sub = ch.id === 'plat' ? ` <small>${API.platSub ? API.platSub() : ''}</small>` : ch.action ? '' : ` <small>${fmt(chipCount(ch))}</small>`;
+    const sub = ch.id === 'plat' ? ` <small>${API.platSub ? API.platSub() : ''}</small>` : ch.id === 'pedidos' ? ` <small>${API.pedSub ? API.pedSub() : ''}</small>` : ch.action ? '' : ` <small>${fmt(chipCount(ch))}</small>`;
     const more = ch.id === 'carro' || ch.id === 'lendaria' ? icon('chevron-down', 'i more') : '';
     return `<button class="chip${ch.action ? ' hot' + ({ galera: ' gal', plat: ' plat' + (API.platWon && API.platWon() ? ' won' : ''), pedidos: ' ped' }[ch.id] || '') : ''}" data-id="${ch.id}" ${ch.action ? '' : `aria-pressed="${chipOn(ch)}"`}><span class="dot" style="--c:${col}">${icon(ic)}</span>${esc(ch.label)}${sub}${more}</button>`;
   }).join('');
   const parent = mask ? null : subParent();
   const subNav = $('sub');
   if (mask) {
-    subNav.innerHTML = `<button class="chip" data-mask="1" aria-pressed="true">${icon('x')}${esc(maskLabel)}</button>`;
+    const volta = API.platBack && API.platBack(maskLabel);        // veio do painel da platina ou da lista de carros: um toque volta para o mesmo lugar
+    subNav.innerHTML = (volta ? `<button class="chip" data-volta="1">${icon('chevron-left')}${esc(volta)}</button>` : '') + `<button class="chip" data-mask="1" aria-pressed="true">${icon('x')}${esc(maskLabel)}</button>`;
   } else if (parent) {
     const all = parent === 'carro' ? 'Todos os carros' : 'Todas as armas';
     subNav.innerHTML = `<button class="chip" data-tag="0" aria-pressed="${!tagFilter}">${esc(all)}</button>` +
@@ -1958,7 +1962,7 @@ $('chips').addEventListener('click', (e) => {
   const ch = chipById(b.dataset.id);
   if (ch.id === 'rank') { openRank(); return; }
   if (ch.id === 'galera') { if (typeof API.openGalera === 'function') API.openGalera(); return; }
-  if (ch.id === 'plat' || ch.id === 'pedidos') { if (typeof API.openPlat === 'function') API.openPlat(ch.id === 'plat' ? 't' : 'r'); return; }
+  if (ch.id === 'plat' || ch.id === 'pedidos') { if (typeof API.openPlat === 'function') API.openPlat(ch.id === 'plat' ? 'plat' : 'ped'); return; }
   if (mask) { mask = null; maskLabel = ''; maskInfo = ''; document.dispatchEvent(new CustomEvent('leonida:mask', { detail: null })); }
   const set = chipSet(ch);
   if (tagFilter && ch.id === tagOf(tagFilter).parent) { tagFilter = 0; enabled = set; }
@@ -1972,6 +1976,7 @@ $('chips').addEventListener('click', (e) => {
 });
 $('sub').addEventListener('click', (e) => {
   const b = e.target.closest('.chip'); if (!b) return;
+  if (b.dataset.volta) { API.openPlat('volta'); return; }
   if (b.dataset.mask) { clearMask(); return; }
   const parent = subParent();
   const pset = chipSet(chipById(parent));
