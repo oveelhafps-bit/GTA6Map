@@ -57,6 +57,9 @@ Com a galera na sala:
 - **Prédios em 3D**: de perto a câmera inclina e sobem os prédios em que dá para entrar, que têm loot, assalto, missão ou
   atividade, com o contorno real de cada um. Tocar num prédio abre a lista do que tem dentro, andar por andar, com os itens na
   altura em que ficam no jogo. Dois dedos giram e inclinam; a legenda acende só um tipo; o botão 3D desliga.
+  Na ficha do prédio dá para marcar tudo de uma vez e pular para o próximo que ainda tem coisa. A busca também acha prédio pelo nome.
+- **Cidade viva**: no 3D, carros andam nas ruas, a água brilha e as palmeiras balançam (é enfeite, não vem do jogo). Descansa sozinha
+  depois de um tempo parado e desliga em **Camadas → Opções**.
 - **Rotas pelas ruas** em todas as caçadas (e no Quero pegar, Tenho pouco tempo e Montar rota), respeitando a mão das ruas.
   O cartão do item diz perto de que rua ele fica, e a rua buscada acende no mapa.
 - **Metas → Zerar região**: medalha para cada região 100%, com o mapa das regiões.
@@ -76,7 +79,7 @@ No mapa: o botão de chama liga o **mapa de calor** do que falta pegar, e em **C
 - Prédios em 3D: contornos do [OpenGTAMap](https://github.com/mKenfenheuer/opengtamap-db) (© OpenGTAMap contributors), alturas do
   [gtamaplib](https://github.com/rolux/gtamaplib) e do [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors, via
   [Leonida Atlas](https://github.com/phall1/leonida-atlas)); onde não há medida, a altura é estimada. O arquivo `data/predios.json` é oferecido sob a
-  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Posição e altura dos itens: [GTAVIMap](https://jeanropke.github.io/GTAVIMap/).
+  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Palmeiras (`data/verde.json`, também ODbL) e trânsito são ilustrativos. Posição e altura dos itens: [GTAVIMap](https://jeanropke.github.io/GTAVIMap/).
 - Rankings, blindados e armas com silenciador: resumos próprios de guias da internet, citados dentro do app e em `LICENSES.txt`.
 - Preços de venda e registro e rastreadores: [NiaDB](https://meowdb.com/gta6/keep-or-sell), completados com números pontuais de outros guias citados no cartão de cada carro.
 - Fotos dos itens: carregadas do [Open GTA 6 Map](https://github.com/fbritoferreira/gta6) (imagens do jogo, da Rockstar Games); não ficam neste repositório.

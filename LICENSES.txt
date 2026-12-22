@@ -23,6 +23,7 @@ sombreamento do relevo, luzes da cidade).
 A malha de ruas das rotas (data/ruas.json e data/vias.json, usada no "Ir até lá") é um resumo do routes.json dos mesmos geodados:
 nós, ligações, limite de velocidade e mão de cada rua.
 Os contornos dos prédios desenhados nos tiles vêm do OpenGTAMap (veja abaixo).
+data/agua.webp (distância até a costa, para o brilho da água no 3D) sai da mesma máscara de terra.
 
 Prédios em 3D (data/predios.json)
 ---------------------------------
@@ -38,6 +39,8 @@ Posição e altura exatas de parte dos itens (também em data/locais.json): "Loc
   (jeanropke.github.io/GTAVIMap)".
 Alterações feitas aqui: contornos regularizados, altura estimada onde não há medida, torres separadas da base e a lista
 do que fica dentro de cada prédio. Janelas, telhados, fachadas e luzes são desenho deste app; nenhum modelo 3D do jogo é usado.
+data/verde.json são as palmeiras de enfeite: espalhadas por regra em terra firme, desviando das ruas e dos contornos dos prédios.
+Não são posições do jogo. O arquivo também é oferecido sob a ODbL 1.0. Os carros nas ruas e o movimento da água são só animação.
 
 Missões e melhorias permanentes
 -------------------------------

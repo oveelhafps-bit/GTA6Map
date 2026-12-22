@@ -242,7 +242,13 @@ body.sheet-open #north{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 14px)
 #bld .x{flex:none;margin-left:auto;width:40px;height:40px;border:0;border-radius:12px;background:var(--panel2);display:grid;place-items:center;cursor:pointer;color:var(--ink)}
 #bld .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 #bld .acts{margin-top:12px}
-#bld .hlist h3{margin:12px 0 2px;font-size:15px;color:#d9b3ff}
+#bld .hlist h3{display:flex;align-items:center;gap:10px;margin:12px 0 2px;font-size:15px;color:#d9b3ff}
+#bld .bcut{flex:none;color:var(--mute)}
+.bprog{min-width:118px}
+.bprog i{display:block;height:5px;margin-top:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
+.bprog em{display:block;height:100%;border-radius:3px;background:#2dffb4;transition:width .5s cubic-bezier(.2,.7,.2,1)}
+.bprog.ok b{color:#2dffb4}
+#bld .bmore:empty{display:none}
 #bld .src{display:block;margin-top:12px;font-size:12.5px;color:var(--mute)}
 #bld .src a{color:var(--cyan)}
 .bfacts{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:12px;font-size:14.5px;color:var(--mute)}

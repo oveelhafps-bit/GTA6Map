@@ -99,7 +99,7 @@ function clampView() {
 // De longe o mapa é plano. De perto, com o 3D ligado, a câmera inclina e pode girar:
 // pt() leva um ponto do mundo para a tela; ground() diz que ponto do chão está num pixel. No modo plano dão o mesmo que sx/sy e wx/wy.
 const RAD = Math.PI / 180, S3A = 0.55, S3B = 1.0, MAXS3 = 11, PITCH = 52 * RAD;
-const D3 = { api: null, st: '', k: 0, pitch: PITCH, brg: 0, last: 0, sel: -1, flt: 0, q: 2, qm: store.get('leonida:q3', 1.7), qt: 0, f0: 0, dirty: true, dts: [], hold: null };
+const D3 = { api: null, st: '', k: 0, pitch: PITCH, brg: 0, last: 0, sel: -1, flt: 0, clip: 0, scan0: 0, sp: null, q: 2, qr: 2, qm: store.get('leonida:q4', 1.7), qt: 0, f0: 0, dirty: true, dts: [], hold: null };
 const CAM = { t: 0, cp: 1, sp: 0, cb: 1, sb: 0, f: 1, D: 1, s: 1 };
 const clamp01 = (t) => Math.max(0, Math.min(1, t)), smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 const d3Wanted = () => prefs.d3 !== false && !!D3.api && D3.api.state !== 'none' && D3.api.state !== 'lost' && D3.api.state !== 'erro' && !API.noLabels;
@@ -246,9 +246,15 @@ function stepAnim(now) {
     place(a.x, a.y, a.px, a.py, a.z);
     return t >= 1;
   }
+  if (a.type === 'spin') {                               // soltou os dedos girando: continua um pouco e para
+    const dt = Math.min(48, now - a.last); a.last = now;
+    D3.brg = Math.atan2(Math.sin(D3.brg + a.w * dt), Math.cos(D3.brg + a.w * dt)); a.w *= Math.exp(-dt / 260);
+    place(a.x, a.y, a.px, a.py);
+    return Math.abs(a.w) < 0.00006;
+  }
   if (a.type === 'orbit') {                              // volta completa em torno do prédio, até alguém tocar na tela
     const dt = Math.min(48, now - a.last); a.last = now;
-    D3.brg += dt * 0.00032; if (D3.brg > Math.PI) D3.brg -= 2 * Math.PI;
+    a.v = Math.min(1, (a.v || 0) + dt / 700); D3.brg += dt * 0.00032 * a.v; if (D3.brg > Math.PI) D3.brg -= 2 * Math.PI;      // arranca devagar
     place(a.x, a.y, a.px, a.py, a.z);
     return false;
   }
@@ -265,7 +271,7 @@ function frame(now) {
   raf = 0;
   if (anim && stepAnim(now)) anim = null;
   draw(now);
-  pace3(now);
+  pace3(now); vivoGo();
   if (anim || (sel >= 0 && now - selT0 < PULSE_MS) || now - popT0 < POP_MS) requestDraw();
   saveViewSoon();
 }
@@ -553,7 +559,7 @@ function buildVias(D, R) {
   const W = R.w, wnm = new Uint16Array(D.c.length), seg = [];
   for (let k = 0, w = 0; k < D.k.length; k += 2) { wnm.fill(D.k[k], w, w + D.k[k + 1]); w += D.k[k + 1]; }
   for (let p = 0, last = 0, w = 0; p < W.length; w++) {
-    const cnt = W[p]; let a = last + W[p + 2];
+    const cnt = W[p], ow = (W[p + 1] >> 7) & 3; let a = last + W[p + 2];      // ow: 0 mão dupla, 1 só no sentido dos pontos, 2 só no contrário
     const ids = [a]; for (let k = 1; k < cnt; k++) { a += W[p + 2 + k]; ids.push(a); }
     last = a; p += 2 + cnt;
     const m = D.c[w]; if (m & 8) continue;                 // túnel: fica debaixo da terra
@@ -561,10 +567,11 @@ function buildVias(D, R) {
     const c = cellAt(X[mid], Y[mid]), key = cl * 100 + wd;
     let path = c.g.get(key); if (!path) { path = new Path2D(); c.g.set(key, path); }
     ids.forEach((i, k) => add(c, path, k, X[i], Y[i]));
-    for (let k = 1, l = 0; k < ids.length; k++) { const a = ids[k - 1], b = ids[k]; c.seg.push(X[a], Y[a], X[b], Y[b], wd / 2, cl, l); l += Math.hypot(X[b] - X[a], Y[b] - Y[a]); }
+    let T = 0; for (let k = 1; k < ids.length; k++) T += Math.hypot(X[ids[k]] - X[ids[k - 1]], Y[ids[k]] - Y[ids[k - 1]]);
+    for (let k = 1, l = 0; k < ids.length; k++) { const a = ids[k - 1], b = ids[k]; c.seg.push(X[a], Y[a], X[b], Y[b], wd / 2, cl, l, T, ow); l += Math.hypot(X[b] - X[a], Y[b] - Y[a]); }
     if (wnm[w]) for (let k = 1; k < ids.length; k++) seg.push(X[ids[k - 1]], Y[ids[k - 1]], X[ids[k]], Y[ids[k]], wnm[w]);
   }
-  for (const t of D.t) { const c = cellAt(t[0], t[1]); if (!c.rail) c.rail = new Path2D(); for (let k = 0; k < t.length; k += 2) { add(c, c.rail, k, t[k], t[k + 1]); if (k) c.seg.push(t[k - 2], t[k - 1], t[k], t[k + 1], 1.2, 6, 0); } }
+  for (const t of D.t) { const c = cellAt(t[0], t[1]); if (!c.rail) c.rail = new Path2D(); for (let k = 0; k < t.length; k += 2) { add(c, c.rail, k, t[k], t[k + 1]); if (k) c.seg.push(t[k - 2], t[k - 1], t[k], t[k + 1], 1.2, 6, 0, 0, 0); } }
   for (const c of cells.values()) c.seg = new Float32Array(c.seg);
   for (const c of cells.values()) c.g = [...c.g].map(([k, path]) => ({ cl: Math.floor(k / 100), w: k % 100, path })).sort((a, b) => a.cl - b.cl || a.w - b.w);
   // trechos com nome, numa grade de 300 m: para saber em que rua cai um ponto e para acender a rua buscada
@@ -1022,16 +1029,16 @@ function toggleHeat(on) {
 }
 
 let popK = 1, PA = 1;
-function putPin(i, x, y, big) {
+function putPin(i, x, y, big, k = 1, al = 1) {
   const spr = SPR.pin[PC[i]];
-  const S = (PIN_R + PAD) * 2 * (big ? 1.3 : popK);
+  const S = (PIN_R + PAD) * 2 * (big ? 1.3 : popK * k);
   const fx = Math.round(x * DPR) / DPR, fy = Math.round(y * DPR) / DPR;
   const isF = PF[i] & 128;
-  ctx.globalAlpha = big ? 1 : (isF ? 0.45 : 1) * PA;
+  ctx.globalAlpha = big ? 1 : (isF ? 0.45 : 1) * PA * al;
   ctx.drawImage(spr, fx - S / 2, fy - S / 2, S, S);
   ctx.globalAlpha = 1;
-  if (isF) ctx.drawImage(SPR.chk, fx + (big ? 6 : 4), fy - (big ? 22 : 18), 18, 18);
-  hits.push([x, y, big ? 22 : 18, 0, i]);
+  if (isF) ctx.drawImage(SPR.chk, fx + (big ? 6 : 4 * k), fy - (big ? 22 : 18 * k), 18 * k, 18 * k);
+  hits.push([x, y, big ? 22 : 18 * k, 0, i]);
 }
 // de perto, pinos quase no mesmo lugar se abrem em volta do ponto, com um fio até ele
 function spreadFor(s) {
@@ -1195,9 +1202,10 @@ function drawInside(L) {
     ctx.beginPath(); ctx.arc(p.ax, p.ay, 2.6, 0, Math.PI * 2); ctx.fillStyle = CATS[PC[p.i]].c; ctx.fill();
   }
   PA = 1;
-  for (const p of P) if (p.i !== sel) putPin(p.i, p.x, p.y, false);
+  const o9 = D3.api.inter[D3.sel];
+  for (const p of P) { p.k = CAM.scan > 2 ? 1 : easeOutBack(Math.max(0, Math.min(1, (CAM.scan - p.z / o9.h) * 5))); if (p.i !== sel && p.k > 0.02) putPin(p.i, p.x, p.y, false, p.k); }
   // com poucos itens e bem de perto, o nome ao lado
-  if (P.length > 9 || view.s < 1.6) return;
+  if (P.length > 9 || view.s < 1.6 || CAM.scan < 2) return;
   const used = P.map((p) => [p.x - 15, p.y - 15, p.x + 15, p.y + 15]);
   for (const p of P) {
     const sp = nameSpr(p.i), w = sp.w, dx = p.i === sel ? 24 : 18;
@@ -1209,11 +1217,25 @@ function drawInside(L) {
   }
 }
 // o que a camada de pinos vai desenhar neste quadro, com a área ocupada na tela (os nomes desviam dela)
+// 0 = à vista, 1 = atrás de um prédio. Em movimento a conta é feita aos poucos e muda devagar; parado, sai certa na hora
+let hidA = null, hidT = null, pBlk = null;
+// pino que cai em cima de um prédio sem ficha: o pé dele fica no telhado
+function topZ(i) {
+  if (!three || !bOf) return 0;
+  if (!pBlk) pBlk = new Int16Array(N).fill(-2);
+  if (pBlk[i] === -2) pBlk[i] = D3.api.blockAt(PX[i], PY[i]);
+  return pBlk[i] < 0 ? 0 : D3.api.roofZ(pBlk[i]);
+}
+function hidPin(i, mv, z) {
+  if (!hidA || hidA.length !== N) { hidA = new Float32Array(N).fill(-1); hidT = new Uint8Array(N); }
+  if (!mv || hidA[i] < 0 || (frameNo + i) % 14 === 0) hidT[i] = D3.api.hidden(PX[i], PY[i], z + 2.5) ? 1 : 0;
+  return hidA[i] = !mv || hidA[i] < 0 ? hidT[i] : hidA[i] + (hidT[i] - hidA[i]) * 0.22;
+}
 function pinLayer() {
   const L = { mode: 0, items: [], obst: [], b: [], in: null, up: up3() };
   pos3.clear();
   if (!N || !SPR.ready) return L;
-  const m = 40, [vx0, vy0, vx1, vy1] = groundBox(m), b3 = in3(), up = L.up, near = view.s * 0.42;
+  const m = 40, [vx0, vy0, vx1, vy1] = groundBox(m), b3 = in3(), up = L.up, near = view.s * 0.42, mv = !!(gest || anim), hd = three && CAM.t > 0.4;
   const see = (p) => !CAM.t || (p[2] > near && p[0] > -m && p[0] < W + m && p[1] > -m && p[1] < H + m + up);
   if (view.s >= NOCLUSTER) {
     L.mode = 1;
@@ -1222,17 +1244,20 @@ function pinLayer() {
       if (!VIS[i] || i === sel || (b3 && bOf[i] >= 0)) continue;
       const x = PX[i], y = PY[i];
       if (x < vx0 || x > vx1 || y < vy0 || y > vy1) continue;
-      const o = sp.get(i), p = pt(o ? o[0] : x, o ? o[1] : y);
-      if (see(p)) I.push([i, p[0], p[1], o ? o[2] : 0, o ? o[3] : 0, !!o]);
+      const o = sp.get(i), z = topZ(i), p = pt(o ? o[0] : x, o ? o[1] : y, z);
+      if (!see(p)) continue;
+      // com profundidade: longe fica menor e mais apagado; atrás de um prédio, quase transparente
+      const r = three ? p[2] / view.s : 1, h = hd ? hidPin(i, mv, z) : 0, k = three ? Math.max(0.66, Math.min(1.04, 0.70 + 0.42 * (r - 0.5))) * (1 - 0.24 * h) : 1;
+      I.push([i, p[0], p[1], o ? o[2] * k : 0, o ? o[3] * k : 0, !!o, k, three ? Math.min(1, Math.max(0.25, (r - 0.40) / 0.16)) * (1 - 0.66 * h) : 1]);
     }
     if (three) I.sort((a, b) => a[2] - b[2]);                             // o que está mais perto fica por cima
     L.items = I;
-    if (I.length < 160) for (const [, px, py, dx, dy] of I) { const x = px + dx, y = py + dy - up; L.obst.push([x - PIN_R, y - PIN_R, x + PIN_R, y + PIN_R]); }
+    if (I.length < 160) for (const [, px, py, dx, dy, , k] of I) { const x = px + dx, y = py + dy - up * k; L.obst.push([x - PIN_R, y - PIN_R, x + PIN_R, y + PIN_R]); }
   } else {
     for (const c of clustersFor(view.s)) {
       if (c.x < vx0 || c.x > vx1 || c.y < vy0 || c.y > vy1) continue;
-      const p = pt(c.x, c.y); if (!see(p)) continue;
-      L.items.push([c, p[0], p[1] - (c.n === 1 ? up : 0)]);
+      const z = c.n === 1 ? topZ(c.i) : 0, p = pt(c.x, c.y, z); if (!see(p)) continue;
+      L.items.push([c, p[0], p[1] - (c.n === 1 ? up : 0), hd && c.n === 1 ? hidPin(c.i, mv, z) : 0]);
       const x = p[0], y = p[1], r = c.n === 1 ? PIN_R : cluR(c.n) * farK();
       L.obst.push([x - r, y - r, x + r, y + r]);
     }
@@ -1246,7 +1271,7 @@ function pinLayer() {
   return L;
 }
 // onde o pino escolhido aparece
-function selAt(up) { if (in3() && bOf[sel] >= 0) { const p = pos3.get(sel); if (p) return p; } const p = pt(PX[sel], PY[sel]); return [p[0], p[1] - up]; }
+function selAt(up) { if (in3() && bOf[sel] >= 0) { const p = pos3.get(sel); if (p) return p; } const p = pt(PX[sel], PY[sel], topZ(sel)); return [p[0], p[1] - up]; }
 function drawPins(now, layer) {
   hits = [];
   if (!N || !SPR.ready) return;
@@ -1256,7 +1281,7 @@ function drawPins(now, layer) {
   PA = prefs.heat && view.s < 0.16 ? 0.5 : layer.in || (three && D3.flt) ? 0.42 : 1;      // com um prédio aberto ou um tipo escolhido na legenda, o resto fica mais apagado
   if (up > 1) {                                                           // fios dos pinos do chão
     const st = new Path2D(), ft = new Path2D();
-    for (const it of layer.items) { if (layer.mode === 0 && it[0].n > 1) continue; const y = layer.mode === 0 ? it[2] + up : it[2]; st.moveTo(it[1], y); st.lineTo(it[1], y - up); ft.moveTo(it[1] + 3, y); ft.ellipse(it[1], y, 3, 1.9, 0, 0, Math.PI * 2); }
+    for (const it of layer.items) { if (layer.mode === 0 ? it[0].n > 1 || it[3] > 0.5 : it[7] < 0.5) continue; const y = layer.mode === 0 ? it[2] + up : it[2], u = layer.mode === 0 ? up : up * it[6]; st.moveTo(it[1], y); st.lineTo(it[1], y - u); ft.moveTo(it[1] + 3, y); ft.ellipse(it[1], y, 3, 1.9, 0, 0, Math.PI * 2); }
     if (sel >= 0 && !(in3() && bOf[sel] >= 0)) { const [x, y] = selAt(up); st.moveTo(x, y + up); st.lineTo(x, y); ft.moveTo(x + 3, y + up); ft.ellipse(x, y + up, 3, 1.9, 0, 0, Math.PI * 2); }
     ctx.lineWidth = 3.4; ctx.strokeStyle = 'rgba(12,4,24,.7)'; ctx.stroke(st); ctx.lineWidth = 1.3; ctx.strokeStyle = 'rgba(255,240,250,.85)'; ctx.stroke(st);
     ctx.fillStyle = '#ffe3f1'; ctx.fill(ft);
@@ -1264,15 +1289,15 @@ function drawPins(now, layer) {
   if (layer.mode === 1) {
     if (layer.items.some((q) => q[5])) {
       ctx.beginPath();
-      for (const [, x, y, dx, dy, o] of layer.items) if (o) { ctx.moveTo(x, y - up); ctx.lineTo(x + dx * popK, y - up + dy * popK); }
+      for (const [, x, y, dx, dy, o, k] of layer.items) if (o) { ctx.moveTo(x, y - up * k); ctx.lineTo(x + dx * popK, y - up * k + dy * popK); }
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(12,4,24,.75)'; ctx.stroke(); ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255,240,250,.8)'; ctx.stroke();
     }
-    for (const [i, x, y, dx, dy] of layer.items) putPin(i, x + dx * popK, y - up + dy * popK, false);
+    for (const [i, x, y, dx, dy, , k, al] of layer.items) putPin(i, x + dx * popK, y - up * k + dy * popK, false, k, al);
   } else {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const fk = farK(), zk = popK * fk;
-    for (const [c, px, py] of layer.items) {
-      if (c.n === 1) { if (c.i !== sel) putPin(c.i, px, py, false); continue; }
+    for (const [c, px, py, hh] of layer.items) {
+      if (c.n === 1) { if (c.i !== sel) putPin(c.i, px, py, false, 1 - 0.24 * hh, 1 - 0.66 * hh); continue; }
       const k = c.n < 10 ? 0 : c.n < 100 ? 1 : c.n < 1000 ? 2 : 3;
       const r = CR[k];
       const x = Math.round(px * DPR) / DPR, y = Math.round(py * DPR) / DPR;
@@ -1329,6 +1354,9 @@ function draw(now = performance.now()) {
   if (A && A.ready && (CAM.t > 0 || (d3Wanted() && !A.groundOk && view.s > 0.45))) {
     if (D3.dirty) { D3.dirty = false; A.setState(d3State); }
     themeBudget = Math.max(themeBudget, 1); CAM.q = D3.q; CAM.cap = prefs.d3all ? 1e4 : 6.5; CAM.x3 = D3.sel; CAM.light = API.theme === 'dia'; CAM.keep = true;
+    CAM.calmo = REDUCED; CAM.carros = CAM.palm = prefs.viva !== false; CAM.clip = D3.clip;
+    // raio-x: a faixa de luz sobe do chão ao telhado em pouco mais de um segundo
+    CAM.scan = 9; if (D3.scan0) { const u = (now - D3.scan0) / 1150; if (u < 1 && !REDUCED) { CAM.scan = -0.08 + 1.25 * u * (2 - u) ** 0.35; requestDraw(); } else D3.scan0 = 0; }
     const ok = A.render(CAM); evictTiles();
     three = ok && CAM.t > 0;
     if (CAM.t > 0 && !ok) camFor(view.s, CAM, 0);
@@ -1347,6 +1375,44 @@ function draw(now = performance.now()) {
   drawPins(now, layer);
   for (const ly of LAYERS) if (ly.over) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ly.over(ctx, now, hits); }
 }
+// Cidade viva: com a câmera parada só a placa redesenha (trânsito, água, vento), uns 30 quadros por segundo; pinos e nomes não mudam.
+// Descansa depois de 40 s sem mexer e com a tela escondida. Se o aparelho não acompanha, baixa a resolução; se nem assim, desliga.
+const vivo = { on: 0, last: 0, touch: 0, prev: 0, n: 0, sum: 0, off: false, base: 0, b: [] };
+D3.vivo = vivo;
+const vivoOk = () => three && CAM.t > 0.6 && prefs.viva !== false && !REDUCED && !vivo.off && !D3.api.slow && !document.hidden;
+// com uma folha grande (Social, camadas, jogos) por cima do mapa, não adianta desenhar
+const vivoSee = () => { const y = topInset() + 40; return [[0.5, y], [0.14, Math.max(y, H * 0.34)], [0.8, Math.max(y, H * 0.3)]].some(([a, b]) => document.elementFromPoint(W * a, b) === canvas); };
+function vivoGo() { if (!vivo.on && vivoOk() && performance.now() - vivo.touch < 40000 && vivoSee()) { vivo.prev = 0; vivo.on = requestAnimationFrame(vivoTick); } }
+function vivoTick(t) {
+  vivo.on = 0;
+  if (raf || !vivoOk() || performance.now() - vivo.touch > 40000) return;      // com um quadro completo a caminho, é ele que religa
+  const dt = vivo.prev ? Math.min(200, t - vivo.prev) : 0; vivo.prev = t;
+  if (!vivo.base) { if (dt && vivo.b.push(dt) >= 9) vivo.base = vivo.b.sort((p, q) => p - q)[4]; }      // antes, o ritmo da tela sem desenhar nada (na economia de energia do iPhone é a metade)
+  else {
+    if (dt) { vivo.sum += dt; vivo.n++; }
+    if (vivo.n >= 45) {
+      if (!vivoSee()) return;
+      const m = vivo.sum / vivo.n; vivo.sum = vivo.n = 0;
+      vivo.bad = m > Math.max(26, vivo.base * 1.55) ? (vivo.bad || 0) + 1 : 0;      // um engasgo solto não conta: só duas medidas ruins seguidas
+      if (vivo.bad > 1) { vivo.bad = 0; if (D3.qr > 1.5 && DPR > 1.5) D3.q = D3.qr = 1.5; else { vivo.off = true; D3.qr = 2; requestDraw(); return; } }
+    }
+    if (t - vivo.last > 30) { vivo.last = t; CAM.q = D3.q; if (!D3.api.render(CAM)) return; }
+  }
+  vivo.on = requestAnimationFrame(vivoTick);
+}
+for (const ev of ['pointerdown', 'wheel', 'keydown']) addEventListener(ev, () => { vivo.touch = performance.now(); clearTimeout(vivo.w); vivo.w = setTimeout(vivoGo, 650); }, { passive: true, capture: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && three) requestDraw(); });
+// No celular a ficha aberta cobre a parte de baixo da tela: o 3D nem desenha o que está atrás dela
+let clipT = 0;
+function clip3() {
+  clearTimeout(clipT); if (D3.clip) { D3.clip = CAM.clip = 0; if (three && !raf) D3.api.render(CAM); }      // na hora: a parte que vai aparecer não pode piscar
+  if (isWide()) return;
+  clipT = setTimeout(() => {
+    const s = [pinSheet, bldSheet].find((x) => x.classList.contains('open')); if (!s) return;
+    const r = s.getBoundingClientRect(); if (Math.abs(r.bottom - H) > 3 || r.width < W - 4) return;
+    D3.clip = CAM.clip = Math.max(0, Math.floor(H - r.top - 28));
+  }, 750);
+}
 // mostra ou esconde as telas do 3D, a bússola e a legenda
 // Resolução do 3D. Em movimento ela cai se o aparelho não acompanha (e fica guardada para a próxima vez); parado, o quadro final sai nítido.
 function pace3(now) {
@@ -1358,13 +1424,13 @@ function pace3(now) {
       if (D3.dts.length >= 16) {
         const L = D3.dts.sort((a, b) => a - b).slice(0, 13), m = L.reduce((a, v) => a + v, 0) / L.length; D3.dts = [];      // sem os 3 piores: engasgo solto não conta
         const lo = DPR >= 1.5 ? 1 : 0.7;
-        if (m > 19.5 && D3.qm > lo) { D3.qm = Math.max(lo, D3.qm * (m > 34 ? 0.72 : 0.85)); store.set('leonida:q3', +D3.qm.toFixed(2)); }
+        if (m > Math.max(19.5, vivo.base * 1.17) && D3.qm > lo) { D3.qm = Math.max(lo, D3.qm * (m > 34 ? 0.72 : 0.85)); store.set('leonida:q4', +D3.qm.toFixed(2)); }
       }
     }
     D3.f0 = now; D3.q = Math.min(D3.qm, DPR); clearTimeout(D3.qt); D3.qt = 0;
   } else {
     D3.f0 = 0; D3.dts = [];
-    if (D3.q < Math.min(2, DPR) && !D3.qt && !D3.api.slow) D3.qt = setTimeout(() => { D3.qt = 0; if (gest || anim) return; D3.q = Math.min(2, DPR); requestDraw(); }, 140);
+    if (D3.q < Math.min(D3.qr, DPR) && !D3.qt && !D3.api.slow) D3.qt = setTimeout(() => { D3.qt = 0; if (gest || anim) return; D3.q = Math.min(D3.qr, DPR); requestDraw(); }, 140);
   }
 }
 const show3s = { on: null, op: -1, brg: 99, leg: null, box: null };
@@ -1394,6 +1460,8 @@ canvas.addEventListener('pointerdown', (e) => {
     gest = { type: 'orbit', x: e.clientX, y: e.clientY, moved: true, b0: D3.brg, p0: D3.pitch, g: ground(W / 2, H / 2) };
   } else if (ptrs.size === 1) {
     gest = { type: 'pan', x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, t0: performance.now(), hist: [[performance.now(), e.clientX, e.clientY]] };
+    // toque duplo sem soltar e arrastar: zoom com um dedo só
+    if (e.pointerType !== 'mouse' && gest.t0 - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40 && !lastTap.hit) { const o = ground(e.clientX, e.clientY); gest.dz = { s: view.s, x: o[0], y: o[1] }; }
     const g = gest, px = e.clientX, py = e.clientY;
     lpTimer = setTimeout(() => {
       if (gest !== g || g.moved || ptrs.size !== 1 || typeof API.onLongPress !== 'function') return;
@@ -1417,7 +1485,9 @@ canvas.addEventListener('pointermove', (e) => {
     const dx = e.clientX - gest.x, dy = e.clientY - gest.y;
     gest.x = e.clientX; gest.y = e.clientY;
     if (!gest.moved && Math.hypot(e.clientX - gest.sx, e.clientY - gest.sy) > 6) { gest.moved = true; clearTimeout(lpTimer); }
-    if (gest.moved) {
+    if (gest.moved && gest.dz) {
+      const z = gest.dz; view.s = Math.min(maxS(), Math.max(MINS, z.s * Math.exp((e.clientY - gest.sy) * 0.0085))); place(z.x, z.y, gest.sx, gest.sy); requestDraw();
+    } else if (gest.moved) {
       if (CAM.t) { const g = ground(gest.x - dx, gest.y - dy); place(g[0], g[1], gest.x, gest.y); }
       else { view.cx -= dx / view.s; view.cy += dy / view.s; clampView(); }
       const now = performance.now();
@@ -1439,7 +1509,7 @@ canvas.addEventListener('pointermove', (e) => {
     if (CAM.t > 0.3) {
       let q = Math.atan2(b.y - a.y, b.x - a.x) - gest.a0; q = Math.atan2(Math.sin(q), Math.cos(q));
       if (!gest.rot && Math.abs(q) > 11 * RAD) { gest.rot = Math.sign(q) * 11 * RAD; gest.dec = true; }
-      if (gest.rot) { const n = gest.b0 - (q - gest.rot); D3.brg = Math.atan2(Math.sin(n), Math.cos(n)); }
+      if (gest.rot) { const n = gest.b0 - (q - gest.rot), t = performance.now(), hb = gest.hb || (gest.hb = []); D3.brg = Math.atan2(Math.sin(n), Math.cos(n)); hb.push([t, n]); while (hb.length > 2 && t - hb[0][0] > 90) hb.shift(); gest.mx = mx; gest.my = my; }
     }
     place(gest.wx, gest.wy, mx, my);
     requestDraw();
@@ -1455,6 +1525,8 @@ function endPtr(e) {
   clearTimeout(lpTimer);
   if (!gest) return;
   if (gest.type === 'pinch') {
+    const hb = gest.hb, t9 = performance.now();
+    if (hb && hb.length > 1 && t9 - hb[hb.length - 1][0] < 60) { const w = Math.atan2(Math.sin(hb[hb.length - 1][1] - hb[0][1]), Math.cos(hb[hb.length - 1][1] - hb[0][1])) / Math.max(16, hb[hb.length - 1][0] - hb[0][0]); if (Math.abs(w) > 0.0005) D3.sp = { t: t9, w: Math.max(-0.006, Math.min(0.006, w)), px: gest.mx, py: gest.my }; }
     if (ptrs.size === 1) {
       const [p] = [...ptrs.values()];
       gest = { type: 'pan', x: p.x, y: p.y, sx: p.x, sy: p.y, moved: true, t0: performance.now(), hist: [[performance.now(), p.x, p.y]] };
@@ -1465,7 +1537,9 @@ function endPtr(e) {
     const g = gest; gest = null;
     canvas.classList.remove('drag');
     const now = performance.now();
-    if (g.type === 'orbit') return;
+    if (g.type === 'orbit' || (g.dz && g.moved)) return;
+    if (D3.sp && now - D3.sp.t < 140 && !REDUCED) { const p = D3.sp, q = ground(p.px, p.py); D3.sp = null; anim = { type: 'spin', w: p.w, last: now, x: q[0], y: q[1], px: p.px, py: p.py }; requestDraw(); return; }
+    D3.sp = null;
     if (!g.moved) {
       if (e.type === 'pointerup' && !g.long && (now - g.t0 < 400 || API.tapMode)) tap(e.clientX, e.clientY);
       return;
@@ -1723,6 +1797,7 @@ function syncSheetClass() {
   const any = pinSheet.classList.contains('open') || layers.classList.contains('open') || rank.classList.contains('open') ||
     EXTRA_SHEETS.some((x) => x.el.classList.contains('open'));
   document.body.classList.toggle('sheet-open', any);
+  clip3();
 }
 function closeOthers(keep) {
   if (keep !== 'pin') closePin();
@@ -1770,9 +1845,9 @@ function nextNearby(i) {
 }
 function dragClose(sheet, handle, onClose) {
   let y0 = null, dy = 0;
-  handle.addEventListener('pointerdown', (e) => { y0 = e.clientY; dy = 0; handle.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; });
+  handle.addEventListener('pointerdown', (e) => { y0 = e.clientY; dy = 0; handle.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; clip3(); clearTimeout(clipT); });
   handle.addEventListener('pointermove', (e) => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); sheet.style.transform = `translateY(${dy}px)`; });
-  const up = () => { if (y0 == null) return; y0 = null; sheet.style.transition = ''; sheet.style.transform = ''; if (dy > 70) onClose(); };
+  const up = () => { if (y0 == null) return; y0 = null; sheet.style.transition = ''; sheet.style.transform = ''; if (dy > 70) onClose(); else clip3(); };
   handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
 }
 
@@ -1927,7 +2002,7 @@ function renderLayers() {
       ${opt('oLab', 'Nomes das regiões', 'Cidades, bairros, ilhas e águas no mapa', prefs.labels)}
       ${opt('oUE', 'Tenho só a Edição Standard', 'Esconde o que é exclusivo da Edição Ultimate', prefs.hideUE)}
       ${opt('oHeat', 'Mapa de calor', 'Mostra as regiões onde mais falta coisa para pegar', prefs.heat)}
-      ${D3.api && D3.api.state !== 'none' ? opt('o3d', 'Prédios em 3D', 'De perto, sobem os prédios com loot, entrada ou missão', prefs.d3 !== false) + (prefs.d3 !== false ? opt('o3dAll', 'Cidade inteira em 3D', 'Os prédios sem nada dentro também sobem até a altura deles', !!prefs.d3all) : '') : ''}
+      ${D3.api && D3.api.state !== 'none' ? opt('o3d', 'Prédios em 3D', 'De perto, sobem os prédios com loot, entrada ou missão', prefs.d3 !== false) + (prefs.d3 !== false ? opt('o3dAll', 'Cidade inteira em 3D', 'Os prédios sem nada dentro também sobem até a altura deles', !!prefs.d3all) + (REDUCED ? '' : opt('oViva', 'Cidade viva', 'Trânsito, água, palmeiras e luzes em movimento no 3D', prefs.viva !== false)) : '') : ''}
       <div class="chapsel"><b>Modo sem spoiler</b><span>Em que capítulo você está? O mapa esconde o que só libera depois.</span>
         <div class="chiprow scroll">${CHAP_NAMES.map((n, k) => `<button class="chip" data-chap="${k}" aria-pressed="${(prefs.chap || 0) === k}">${n}</button>`).join('')}</div></div>
     </div>
@@ -1935,7 +2010,7 @@ function renderLayers() {
     <div class="credits">
       <p><b>Projeto de fã, não oficial.</b> Sem vínculo com a Rockstar Games ou a Take-Two. GTA, Leonida e os nomes do jogo pertencem aos donos. As ilustrações dos itens são desenhos deste app, não imagens do jogo.</p>
       <p>Locais: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (fbritoferreira e colaboradores), <a href="https://creativecommons.org/licenses/by/4.0/deed.pt-br" target="_blank" rel="noopener">CC BY 4.0</a>, traduzido, reorganizado em categorias e com lugares mesclados.</p>
-      <p>Prédios em 3D: contornos do <a href="https://github.com/mKenfenheuer/opengtamap-db" target="_blank" rel="noopener">OpenGTAMap</a> (© OpenGTAMap contributors, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>). Alturas medidas em imagens do jogo pelo <a href="https://github.com/rolux/gtamaplib" target="_blank" rel="noopener">gtamaplib</a>, dos prédios reais que inspiraram o jogo (© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, via <a href="https://github.com/phall1/leonida-atlas" target="_blank" rel="noopener">Leonida Atlas</a>) ou do item mais alto lá dentro; as outras são estimadas. Janelas, telhados e luzes são ilustrativos. Posição e altura dos itens: <a href="https://jeanropke.github.io/GTAVIMap/" target="_blank" rel="noopener">GTAVIMap</a>.</p>
+      <p>Prédios em 3D: contornos do <a href="https://github.com/mKenfenheuer/opengtamap-db" target="_blank" rel="noopener">OpenGTAMap</a> (© OpenGTAMap contributors, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>). Alturas medidas em imagens do jogo pelo <a href="https://github.com/rolux/gtamaplib" target="_blank" rel="noopener">gtamaplib</a>, dos prédios reais que inspiraram o jogo (© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, via <a href="https://github.com/phall1/leonida-atlas" target="_blank" rel="noopener">Leonida Atlas</a>) ou do item mais alto lá dentro; as outras são estimadas. Janelas, telhados, luzes, palmeiras e trânsito são ilustrativos. Posição e altura dos itens: <a href="https://jeanropke.github.io/GTAVIMap/" target="_blank" rel="noopener">GTAVIMap</a>.</p>
       <p>Mapa base desenhado por este app a partir dos geodados do <a href="https://github.com/rolux/gtageolib" target="_blank" rel="noopener">gtadb.org / gtageolib</a> (CC BY 4.0): costa, relevo e estradas.</p>
       <p>Missões e melhorias resumidas de <a href="https://conquestcapped.com/guides/gta-6/strangers-and-freaks/" target="_blank" rel="noopener">ConquestCapped</a> e <a href="https://meowdb.com/gta6/stat-boosts" target="_blank" rel="noopener">MeowDB</a>. Rankings, blindados e silenciadores: fontes citadas em “Mais procurados”. Ícones: <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC).</p>
       <p>Preço de venda, registro e rastreador dos carros: dados da <a href="https://meowdb.com/gta6/keep-or-sell" target="_blank" rel="noopener">NiaDB</a> (<a href="https://meowdb.com/gta6/owning-cars" target="_blank" rel="noopener">rastreadores</a>), completados com números pontuais de MetaForge, GuruGamer, Dexerto e outros guias, citados no cartão de cada carro.</p>
@@ -1947,7 +2022,7 @@ function renderLayers() {
     $('oLab').onclick = () => { prefs.labels = !prefs.labels; savePrefs(); renderLayers(); requestDraw(); };
     $('oUE').onclick = () => { prefs.hideUE = !prefs.hideUE; savePrefs(); computeVis(); renderLayers(); };
     $('oHeat').onclick = () => { toggleHeat(); renderLayers(); };
-    { const a = $('o3d'), b = $('o3dAll'); if (a) a.onclick = () => { toggle3D(); renderLayers(); }; if (b) b.onclick = () => { prefs.d3all = !prefs.d3all; savePrefs(); renderLayers(); requestDraw(); }; }
+    { const a = $('o3d'), b = $('o3dAll'); if (a) a.onclick = () => { toggle3D(); renderLayers(); }; const v = $('oViva'); if (b) b.onclick = () => { prefs.d3all = !prefs.d3all; savePrefs(); renderLayers(); requestDraw(); }; if (v) v.onclick = () => { prefs.viva = prefs.viva === false; vivo.off = false; savePrefs(); renderLayers(); requestDraw(); }; }
     for (const b of body.querySelectorAll('[data-chap]')) b.onclick = () => {
       prefs.chap = +b.dataset.chap; savePrefs(); computeVis(); renderLayers();
       toast(prefs.chap && prefs.chap < 7 ? `Sem spoiler: mostrando até o ${prefs.chap >= 6 ? 'capítulo final' : 'Capítulo ' + prefs.chap}` : 'Mostrando tudo');
@@ -2087,14 +2162,22 @@ function runSearch() {
   const rw = words.filter((w) => !/^(rua|avenida|av|estrada|rodovia)$/.test(w));
   lastRuas = VLAB && rw.length ? VLAB.r.filter((r) => rw.every((w) => norm(r[0]).includes(w))).sort((a, b) => (norm(b[0]).startsWith(rw[0]) - norm(a[0]).startsWith(rw[0])) || b[3] - a[3]).slice(0, words.length > rw.length ? 12 : 3) : [];
   const ruas = lastRuas.map((r, k) => `<button class="res" data-rua="${k}"><span class="badge" style="--c:#c268e6">${icon('route')}</span><span class="tx"><b>${esc(r[0])}</b><span>${/^(I|US|SR|CR)[- ]/.test(r[0]) ? 'Rodovia' : 'Rua'} · ${r[3] >= 1000 ? (r[3] / 1000).toFixed(1).replace('.', ',') + ' km' : fmt(r[3]) + ' m'} de pista</span></span></button>`).join('');
+  // prédios que têm nome próprio e não são um dos locais do mapa
+  let preds = '';
+  if (bOf && D3.api.ready) {
+    const seen = new Set(res.slice(0, 40).map((r) => searchIdx[r[1]][0]));
+    preds = D3.api.inter.filter((o) => o.nm && (o.nn || (o.nn = norm(o.nm))) && words.every((w) => o.nn.includes(w)) && !seen.has(o.nn)).map((o) => [(o.nn.startsWith(words[0]) ? 0 : 1e6) + Math.hypot(o.x - view.cx, o.y - view.cy), o]).sort((a, b) => a[0] - b[0]).slice(0, 5)
+      .map(([, o]) => { const n = o.pins.length, rua = streetAt(o.x, o.y); return `<button class="res" data-bld="${o.j}"><span class="badge" style="--c:${TYC[o.tp]}">${icon('building-2')}</span><span class="tx"><b>${esc(o.nm)}</b><span>${esc(['Prédio', n ? `${n} ${n === 1 ? 'coisa' : 'coisas'} dentro` : 'dá para entrar', rua].filter(Boolean).join(' · '))}</span></span></button>`; }).join('');
+  }
   const ruasFirst = lastRuas.length && (rw.length < words.length || !(res[0] && res[0][0] < 1e6));
   if (ruasFirst) html += ruas;
+  if (preds && !(res[0] && res[0][0] < 1e6)) { html += preds; preds = ''; }
   html += lastResults.map((i) => {
     const r = REC[i]; const c = CATS[PC[i]];
     const sub = [r[4] >= 0 ? STR[r[4]] : c.n, areaOf(i)].filter(Boolean).join(' · ');
     return `<button class="res" data-i="${i}"><span class="badge" style="--c:${c.c}">${icon(c.i)}</span><span class="tx"><b>${esc(STR[r[3]])}</b><span>${esc(sub)}${PF[i] & 128 ? ' · ' + doneWord(c)[0] : ''}</span></span></button>`;
   }).join('');
-  if (!ruasFirst) html += ruas;
+  html += preds; if (!ruasFirst) html += ruas;
   if (!html) html = `<div class="none">Nada encontrado para “${esc(raw)}”. Tente outra palavra, como “blindado”, “relógio” ou “Key Lento”.</div>`;
   else if (res.length > 60) html += `<div class="none">Mostrando os 60 mais perto do centro do mapa, de ${fmt(res.length)} resultados.</div>`;
   results.innerHTML = html;
@@ -2102,7 +2185,7 @@ function runSearch() {
 }
 function closeResults() { results.classList.remove('show'); }
 q.addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(runSearch, 110); });
-q.addEventListener('focus', () => { if (q.value.trim().length >= 2) runSearch(); });
+q.addEventListener('focus', () => { if (booted && d3Wanted()) D3.api.load().then(() => { if (document.activeElement === q && q.value.trim().length >= 2) runSearch(); }); if (q.value.trim().length >= 2) runSearch(); });
 q.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { q.value = ''; runSearch(); q.blur(); }
   if (e.key === 'Enter') { const f = results.querySelector('.res'); if (f) f.click(); }
@@ -2110,6 +2193,7 @@ q.addEventListener('keydown', (e) => {
 $('qclr').onclick = () => { q.value = ''; runSearch(); q.focus(); };
 results.addEventListener('click', (e) => {
   const b = e.target.closest('.res'); if (!b) return;
+  if (b.dataset.bld != null) { closeResults(); q.blur(); openBuilding(+b.dataset.bld, true); return; }
   if ((b.dataset.tag != null || b.dataset.cat != null) && mask) clearMask(true);
   if (b.dataset.tag != null) {
     tagFilter = +b.dataset.tag; enabled = tagCatSet(tagFilter);
@@ -2419,7 +2503,7 @@ const API = window.LEONIDA = {
   closePin, closeOthers, syncSheetClass, setMask, clearMask, setFoundMany,
   streetAt, loadRuas, pt, ground, trace, fitBox, bounds: groundBox, get cam() { return CAM; }, get d3() { return D3; }, openBuilding: (j) => openBuilding(j), closeBuilding: () => closeBuilding(), toggle3D: (on) => toggle3D(on),
   // onde o pino está desenhado na tela (de perto, pinos juntos se abrem em volta do ponto)
-  pinAt(i) { if (three && bOf && bOf[i] >= 0) return pos3.get(i) || [-1e5, -1e5]; const o = view.s >= NOCLUSTER && i !== sel ? spreadFor(view.s).get(i) : null; if (!o) return pt(PX[i], PY[i]); const p = pt(o[0], o[1]); return [p[0] + o[2], p[1] + o[3]]; },
+  pinAt(i) { if (three && bOf && bOf[i] >= 0) return pos3.get(i) || [-1e5, -1e5]; const o = view.s >= NOCLUSTER && i !== sel ? spreadFor(view.s).get(i) : null; if (!o) return pt(PX[i], PY[i], topZ(i)); const p = pt(o[0], o[1], topZ(i)); return [p[0] + o[2], p[1] + o[3]]; },
   fitAll() { const v = fitView(); flyTo(v.cx, v.cy, v.s, 700); },
   addLayer(ly) { LAYERS.push(ly); requestDraw(); },
   addSheet(name, el, close) { EXTRA_SHEETS.push({ name, el, close }); },
@@ -2460,7 +2544,7 @@ D3.api = window.LEONIDA_D3 ? window.LEONIDA_D3({
   get W() { return W; }, get H() { return H; }, get DPR() { return DPR; }, get TI() { return TI; }, get vias() { return VIAS; },
 }) : null;
 
-function setBuilding(j) { pinSheet.classList.toggle('in3', j >= 0 && d3Wanted()); if (D3.sel === j) return; D3.sel = j; D3.dirty = true; requestDraw(); }
+function setBuilding(j) { pinSheet.classList.toggle('in3', j >= 0 && d3Wanted()); if (D3.sel === j) return; D3.sel = j; D3.dirty = true; if (j >= 0) D3.scan0 = performance.now() + 260; requestDraw(); }
 // leva a câmera até o prédio, com ele inteiro na parte livre da tela
 function flyBuilding(j, sh, i) {
   const o = D3.api.inter[j], wide = isWide(), left = wide ? 440 : 0, top = topInset(), bot = wide ? 40 : sh ? sh.offsetHeight : 90;
@@ -2486,10 +2570,22 @@ function bldLine(i) {
   const sub = [z == null ? '' : z > 2.6 ? `${floorName(floorNo(o, i))} · a ${mtr(z)} do chão` : 'No térreo', n > 1 ? `${n} coisas neste prédio` : ''].filter(Boolean).join(' · ');
   return `<button class="hitem inbld" id="pinBld" data-j="${o.j}"><span class="badge" style="--c:${col}">${icon('building-2')}</span><span class="tx"><b>${esc(o.nm || o.casa >= 0 ? 'Fica em: ' + bldName(o) : 'Ver o prédio por dentro')}</b><span>${esc(sub || 'Ver o prédio em 3D')}</span></span>${icon('chevron-right')}</button>`;
 }
-function openBuilding(j, force) {
-  const A = D3.api; if (!A || !A.inter[j]) return;
-  const o = A.inter[j]; if (!o.vis) d3State(o);
-  if (!force && o.vis.length === 1) { select(o.vis[0], { fly: 'zoom' }); return; }
+// corte do prédio em miniatura, com o andar aceso
+function miniB(o, n) {
+  const H = Math.round(10 + 18 * Math.min(1, Math.sqrt(o.h / 90))), w = Math.max(9, Math.min(20, Math.round(H * Math.max(0.42, Math.min(1.5, (o.r * 1.5) / o.h))))), x = (22 - w) / 2, y = 30 - H, c = TYC[o.tp];
+  const t = n === ROOF ? 1 : n < 0 ? -1 : Math.max(0, Math.min(1, n * 3.2 / Math.max(3.2, o.h))), b = t < 0 ? '' : t === 1 ? `<path d="M${x - 1} ${y}h${w + 2}" stroke="${c}" stroke-width="3"/>` : `<rect x="${x}" y="${(30 - Math.max(4, t * H + 2) - (t ? 1 : 0)).toFixed(1)}" width="${w}" height="4" fill="${c}"/>`;
+  return `<svg class="bcut" viewBox="0 0 22 32" width="22" height="32" aria-hidden="true"><rect x="${x}" y="${y}" width="${w}" height="${H}" fill="${c}" fill-opacity=".14" stroke="${c}" stroke-opacity=".6"${t < 0 ? ' stroke-dasharray="2 2"' : ''}/>${b}<path d="M1 30.5h20" stroke="currentColor" stroke-opacity=".35"/></svg>`;
+}
+const dkm = (d) => (d >= 995 ? (d / 1000).toFixed(1).replace('.', ',') + ' km' : Math.max(10, Math.round(d / 10) * 10) + ' m');
+// o prédio mais perto daqui em que ainda falta pegar alguma coisa
+function nextBld(o) {
+  let b = null, bd = 1e12;
+  for (const p of D3.api.inter) { if (p.j === o.j) continue; const d = (p.x - o.x) ** 2 + (p.y - o.y) ** 2; if (d >= bd) continue; if (!p.vis) d3State(p); if (p.left > 0) { b = p; bd = d; } }
+  return b && [b, Math.sqrt(bd)];
+}
+let bldAll = null;                                        // o que o "Peguei tudo" acabou de marcar, para poder desfazer
+function fillBuilding(o) {
+  const j = o.j;
   const items = (o.vis.length ? o.vis : o.pins.map((p) => p.i).filter((i) => chapOk(i))).filter((i) => i !== o.casa);
   const by = new Map();
   for (const i of items) { const z = o.dz.get(i), n = z == null ? -1 : floorNo(o, i); if (!by.has(n)) by.set(n, []); by.get(n).push(i); }
@@ -2500,24 +2596,40 @@ function openBuilding(j, force) {
     return `<button class="hitem${done ? ' done' : ''}" data-hi="${i}" style="--j:${Math.min(9, k++)}">${pic}<span class="tx"><b>${esc(nameOf(i))}</b><span>${esc(c.n)}${done ? ' · ' + doneWord(c)[0] : ''}${z != null && z > 2.6 ? ` · a ${mtr(z)} do chão` : ''}</span></span>${icon('chevron-right')}</button>`;
   };
   const ks = multi ? [...by.keys()].sort((a, b) => b - a) : items.length ? [0] : [];
-  const list = ks.map((n) => `<h3>${!multi ? 'O que tem dentro' : n < 0 ? 'Andar não confirmado' : floorName(n)}</h3>${(multi ? by.get(n) : items).map(row).join('')}`).join('');
+  const list = ks.map((n) => `<h3>${multi ? miniB(o, n) : ''}<span>${!multi ? 'O que tem dentro' : n < 0 ? 'Andar não confirmado' : floorName(n)}</span></h3>${(multi ? by.get(n) : items).map(row).join('')}`).join('');
   const tags = TYPES3.filter((t) => o.fl & t[0]).map((t) => `<span class="tag" style="border-color:${TYC[t[2]]};color:${TYC[t[2]]}">${icon(t[4])}${esc(t[3])}</span>`).join('');
   const area = items.length ? areaOf(items[0]) : '', rua = streetAt(o.x, o.y), tr = items.filter((i) => CATS[PC[i]].t === 1), fd = tr.filter((i) => PF[i] & 128).length;
-  const miss = tr.find((i) => !(PF[i] & 128)) ?? items[0];
+  const miss = tr.find((i) => !(PF[i] & 128)) ?? items[0], falta = tr.length - fd, undo = bldAll && bldAll.j === j && !falta, prox = nextBld(o);
   bldBody.innerHTML = `
-    <div class="hd"><span class="badge" style="--c:${TYC[o.on || o.tp]}">${icon(o.casa >= 0 ? 'house' : 'building-2')}</span>
+    <div class="hd"><span class="badge" style="--c:${TYC[o.on || o.tp]}">${icon(o.casa >= 0 ? 'house' : o.nm ? 'building-2' : (TYPES3.find((t) => t[2] === o.tp) || [, , , , 'building-2'])[4])}</span>
       <div><h2>${esc(bldName(o))}</h2><div class="sub">${esc([area, rua && 'perto da ' + rua].filter(Boolean).join(' · '))}</div></div>
       <button class="x" id="bldClose" aria-label="Fechar">${icon('x')}</button></div>
     <div class="tags">${tags}</div>
-    <div class="bfacts"><span><b>${mtr(o.h)}</b> de altura<small>${HST[o.st] || HST[0]}</small></span>${tr.length ? `<span><b>${fd} de ${tr.length}</b> já ${fd === 1 ? 'pego' : 'pegos'}<small>aqui dentro</small></span>` : ''}</div>
+    <div class="bfacts"><span><b>${mtr(o.h)}</b> de altura<small>${HST[o.st] || HST[0]}</small></span>${tr.length ? `<span class="bprog${falta ? '' : ' ok'}"><b>${falta ? `${fd} de ${tr.length}` : 'Tudo'}</b> já ${falta && fd !== 1 ? 'pegos' : 'pego'}<i><em style="width:${Math.round(100 * fd / tr.length)}%"></em></i></span>` : ''}</div>
     <div class="acts"><button class="act primary" id="bldOrbit">${icon('rotate-3d')}<span>Girar em volta</span></button>${miss != null && typeof API.goTo === 'function' ? `<button class="act" id="bldGo">${icon('navigation')}Ir até lá</button>` : ''}</div>
     <div class="hlist">${list || `<p class="gnote">Dá para entrar neste prédio. Nenhum item catalogado aqui dentro ainda.</p>`}</div>
+    <div class="acts bmore">${falta > 1 || undo ? `<button class="act" id="bldAll">${icon(undo ? 'undo-2' : 'check')}<span>${undo ? 'Desmarcar de novo' : 'Peguei tudo'}</span></button>` : ''}${prox ? `<button class="act" id="bldNext" aria-label="Próximo prédio com coisa para pegar, a ${dkm(prox[1])}">${icon('building-2')}<span>Próximo, a ${dkm(prox[1])}</span></button>` : ''}</div>
     <span class="src">Contorno do prédio: <a href="https://github.com/mKenfenheuer/opengtamap-db" target="_blank" rel="noopener">OpenGTAMap</a>. ${o.st === 0 ? 'A altura é uma estimativa. ' : ''}Janelas e telhado são ilustrativos.</span>`;
   wireShots(bldBody);
   $('bldClose').onclick = () => closeBuilding();
   $('bldOrbit').onclick = () => orbit(o);
+  const all = $('bldAll'), nx = $('bldNext');
+  if (all) all.onclick = () => {
+    const ids = undo ? bldAll.ids : tr.filter((i) => !(PF[i] & 128)).map((i) => REC[i][9]); bldAll = undo ? null : { j, ids };
+    if (!undo) confettiAt(all, { n: 46, power: 9 });
+    setFoundMany(ids, !undo, true); d3State(o); D3.dirty = true; const y = bldBody.scrollTop; fillBuilding(o); bldBody.scrollTop = y;
+    toast(undo ? 'Desmarcado' : `Prédio completo: ${ids.length} ${ids.length === 1 ? 'coisa marcada' : 'coisas marcadas'}`); requestDraw();
+  };
+  if (nx) nx.onclick = () => openBuilding(prox[0].j, true);
   const go = $('bldGo'); if (go) go.onclick = () => { const i = miss; closeBuilding(); API.goTo(i); };
   for (const b of bldBody.querySelectorAll('.hitem')) b.onclick = () => { const i = +b.dataset.hi; if (!(CAM.t && tudo3())) reveal(i); select(i, { fly: 'zoom' }); };      // sem filtro, o 3D já mostra tudo: não precisa ligar a camada
+}
+function openBuilding(j, force) {
+  const A = D3.api; if (!A || !A.inter[j]) return;
+  const o = A.inter[j]; if (!o.vis) d3State(o);
+  if (!force && o.vis.length === 1) { select(o.vis[0], { fly: 'zoom' }); return; }
+  if (!bldAll || bldAll.j !== j) bldAll = null;
+  fillBuilding(o);
   setBuilding(j); closeOthers('bld'); hideToast();
   bldSheet.classList.add('open'); bldSheet.setAttribute('aria-hidden', 'false'); syncSheetClass(); bldBody.scrollTop = 0;
   if (!d3Wanted()) { flyTo((o.x0 + o.x1) / 2, (o.y0 + o.y1) / 2, Math.max(view.s, 1.2)); return; }
@@ -2531,6 +2643,7 @@ function closeBuilding() {
 }
 EXTRA_SHEETS.push({ name: 'bld', el: bldSheet, close: closeBuilding });
 dragClose(bldSheet, $('bldGrab'), closeBuilding);
+if (window.ResizeObserver) { const ro = new ResizeObserver(() => clip3()); ro.observe(pinSheet); ro.observe(bldSheet); }      // a ficha mudou de tamanho: refaz a conta do que ela cobre
 function orbit(o) {
   if (anim && anim.type === 'orbit') { stopAnim(); requestDraw(); return; }
   const wide = isWide(), left = wide ? 440 : 0, top = topInset(), bot = wide ? 40 : bldSheet.offsetHeight;
