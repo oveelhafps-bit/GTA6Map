@@ -1927,13 +1927,14 @@ function chipCount(ch) {
   return n;
 }
 function renderChips() {
+  const conta = typeof window.__usageChip === 'function' ? window.__usageChip() : '';      // quantas pessoas usaram hoje: só no aparelho do dono, só no site
   $('chips').innerHTML = CHIPS.map((ch) => {
     const c0 = ch.cats ? CATS[CI[ch.cats[0]]] : null;
     const col = ch.color || (c0 && c0.c);
     const ic = ch.icon || (c0 && c0.i);
     const sub = ch.id === 'plat' ? ` <small>${API.platSub ? API.platSub() : ''}</small>` : ch.id === 'pedidos' ? ` <small>${API.pedSub ? API.pedSub() : ''}</small>` : ch.action ? '' : ` <small>${fmt(chipCount(ch))}</small>`;
     const more = ch.id === 'carro' || ch.id === 'lendaria' ? icon('chevron-down', 'i more') : '';
-    return `<button class="chip${ch.action ? ' hot' + ({ galera: ' gal', plat: ' plat' + (API.platWon && API.platWon() ? ' won' : ''), pedidos: ' ped' }[ch.id] || '') : ''}" data-id="${ch.id}" ${ch.action ? '' : `aria-pressed="${chipOn(ch)}"`}><span class="dot" style="--c:${col}">${icon(ic)}</span>${esc(ch.label)}${sub}${more}</button>`;
+    return `<button class="chip${ch.action ? ' hot' + ({ galera: ' gal', plat: ' plat' + (API.platWon && API.platWon() ? ' won' : ''), pedidos: ' ped' }[ch.id] || '') : ''}" data-id="${ch.id}" ${ch.action ? '' : `aria-pressed="${chipOn(ch)}"`}><span class="dot" style="--c:${col}">${icon(ic)}</span>${esc(ch.label)}${sub}${more}</button>${ch.id === 'plat' ? conta : ''}`;
   }).join('');
   const parent = mask ? null : subParent();
   const subNav = $('sub');
@@ -1959,6 +1960,7 @@ function renderChips() {
 function visibleCount() { let n = 0; for (let i = 0; i < N; i++) if (VIS[i]) n++; return n; }
 $('chips').addEventListener('click', (e) => {
   const b = e.target.closest('.chip'); if (!b) return;
+  if (b.dataset.id === 'conta') { window.__openOptions(); $('layBody').scrollTop = 0; return; }
   const ch = chipById(b.dataset.id);
   if (ch.id === 'rank') { openRank(); return; }
   if (ch.id === 'galera') { if (typeof API.openGalera === 'function') API.openGalera(); return; }
@@ -2209,7 +2211,8 @@ function runSearch() {
   }).join('');
   if (!few) html += platEnd;
   html += preds; if (!ruasFirst) html += ruas;
-  if (!html) html = `<div class="none">Nada encontrado para “${esc(raw)}”. Tente outra palavra, como “blindado”, “relógio” ou “Key Lento”.</div>`;
+  if (!html) html = /^(meu )?contador$|^numeros$/.test(norm(raw)) && typeof window.__usage !== 'function' ? '<div class="none">O contador de pessoas só aparece no site: <b>oveelhafps-bit.github.io/GTA6Map</b>. Abra lá e digite contador nesta mesma busca.</div>'
+    : `<div class="none">Nada encontrado para “${esc(raw)}”. Tente outra palavra, como “blindado”, “relógio” ou “Key Lento”.</div>`;
   else if (res.length > 60) html += `<div class="none">Mostrando os 60 mais perto do centro do mapa, de ${fmt(res.length)} resultados.</div>`;
   results.innerHTML = html;
   results.classList.add('show');

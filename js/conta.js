@@ -1,7 +1,7 @@
 /* Quantas pessoas usam o mapa. Só existe na versão do site.
    Cada aparelho soma +1 no total (uma vez), +1 no dia (uma vez por dia) e +1 a cada 5 minutos de mapa aberto.
    Não vai nick, lugar, identificador nem o que a pessoa marcou: é só um "+1" no contador aberto Abacus.
-   Os números aparecem só para quem digita "numeros" na busca do mapa. */
+   Os números aparecem só para quem digita "contador" (ou "numeros") na busca do mapa, ou abre o link com #contador. */
 (() => {
   'use strict';
   if (window.top !== window) return;
@@ -71,15 +71,29 @@
     if (reading) return all ? reading.then(() => refresh(true)) : reading;
     if (all) atAll = Date.now();
     reading = (all ? readAll() : readShort()).then((v) => { last = Object.assign({}, last, v); if (!all && last.days) last.days[v.d] = v.day; fail = false; set('numeros', last); }, () => { fail = true; })
-      .then(() => { reading = null; paint(); const sub = document.getElementById('infoSub'), t = window.__usage(); if (sub && t) sub.textContent = t; });      // sem redesenhar as opções: isso chamaria a leitura de novo
+      .then(() => { reading = null; paint(); chip(); const sub = document.getElementById('infoSub'), t = window.__usage(); if (sub && t) sub.textContent = t; });      // sem redesenhar as opções: isso chamaria a leitura de novo
     return reading;
   }
   const fresh = () => last && Date.now() - last.at < 15 * 60e3;
   // linha de baixo do cartão do mapa
   window.__usage = () => (own() && fresh() ? `${fmt(last.live)} agora · ${fmt(last.day)} hoje` : '');
 
+  // botão no topo, ao lado da Platina: o contador fica à vista sem precisar procurar
+  const today = () => (last && last.d === dayOf(Date.now()) && Number.isFinite(last.day) ? `${fmt(last.day)} hoje` : 'Contador');
+  window.__usageChip = () => (own() && window.LEONIDA ? `<button class="chip hot conta" data-id="conta" aria-label="Contador de pessoas usando o mapa"><span class="dot">${window.LEONIDA.icon('eye')}</span><span class="n">${today()}</span></button>` : '');
+  function chip() {
+    const nav = document.getElementById('chips'); if (!nav) return;
+    const c = nav.querySelector('[data-id=conta]'), h = window.__usageChip();
+    if (!h) { if (c) c.remove(); return; }
+    if (c) { const n = c.querySelector('.n'), t = today(); if (n.textContent !== t) n.textContent = t; return; }
+    const p = nav.querySelector('[data-id=plat]'); if (p) p.insertAdjacentHTML('afterend', h);
+  }
+
   const css = document.createElement('style');
   css.textContent = `
+    .chip.hot.conta{background:linear-gradient(100deg,#0d2a3a,#0f3f45);box-shadow:0 0 0 1px rgba(45,255,180,.6),0 0 16px rgba(45,255,180,.35)}
+    .chip.hot.conta .dot{border-color:#2dffb4;color:#2dffb4;box-shadow:0 0 10px #2dffb4}
+    .chip.hot.conta .n{font-variant-numeric:tabular-nums}
     .uso{margin:2px 0 14px;padding:14px;border-radius:16px;background:linear-gradient(135deg,rgba(45,255,180,.09),rgba(34,230,255,.08));box-shadow:inset 0 0 0 1px rgba(45,255,180,.32)}
     .uso h3{margin:0 0 10px;font:400 18px/1.2 Righteous,Archivo,system-ui,sans-serif}
     .uso .tri{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -88,11 +102,17 @@
     .uso .tri span,.uso .cap,.uso p{font-size:13px;line-height:1.4;color:#d8c9ee}
     .uso .tri .on b{color:#2dffb4}
     .uso .bars{display:flex;align-items:flex-end;gap:2px;height:84px;margin:16px 0 0;border-bottom:1px solid rgba(255,255,255,.16)}
-    .uso .bars button{flex:1 1 0;min-width:0;max-width:34px;height:100%;padding:0;border:0;background:none;display:flex;align-items:flex-end;justify-content:center;cursor:pointer}
+    .uso .bars button{flex:1 1 0;min-width:0;height:100%;padding:0;border:0;background:none;display:flex;align-items:flex-end;justify-content:center;cursor:pointer}
     .uso .bars i{display:block;width:100%;max-width:18px;border-radius:4px 4px 0 0;background:#8f6bd6}
     .uso .bars .hoje i{background:#22e6ff}
+    .uso .bars.few{height:104px}
+    .uso .bars.few button{max-width:64px;flex-direction:column;align-items:center;justify-content:flex-end}
+    .uso .bars.few i{max-width:28px}
+    .uso .bars em{margin-bottom:6px;font:600 13px/1 Archivo,system-ui,sans-serif;color:#fff;font-variant-numeric:tabular-nums}
     .uso .ax{display:flex;justify-content:space-between;margin:5px 2px 0;font-size:12px;color:#bda9dc}
     .uso .ax span:last-child{color:#22e6ff}
+    .uso .ax.few{justify-content:flex-start;gap:2px;margin:6px 0 0}
+    .uso .ax.few span{flex:1 1 0;min-width:0;max-width:64px;text-align:center;white-space:nowrap}
     .uso .bars button[aria-pressed="true"] i{box-shadow:0 0 0 2px #fff}
     .uso .bars button:focus-visible{outline:2px solid #22e6ff;outline-offset:2px;border-radius:4px}
     .uso .cap{margin:8px 0 0;min-height:18px}
@@ -112,7 +132,8 @@
     if (v && v.days) {
       const ds = Object.keys(v.days).sort(), top = Math.max(1, ...ds.map((d) => v.days[d])), best = ds.reduce((a, d) => (v.days[d] > v.days[a] ? d : a), ds[0]), sel = ds.includes(pick) ? pick : '';
       const name = (d) => (d === v.d ? 'Hoje' : nice(d));
-      if (ds.length > 1) h += `<div class="bars" role="group" aria-label="Pessoas por dia">${ds.map((d) => `<button type="button" data-d="${d}" class="${d === v.d ? 'hoje' : ''}" aria-pressed="${d === sel}" aria-label="${d === v.d ? 'hoje' : nice(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${people(v.days[d])}"><i style="height:${v.days[d] ? Math.max(3, Math.round(78 * v.days[d] / top)) : 1}px"></i></button>`).join('')}</div><div class="ax" aria-hidden="true"><span>${nice(ds[0], { day: 'numeric', month: 'short' }).replace(' de ', ' ')}</span><span>hoje</span></div>
+      const few = ds.length <= 7;      // poucos dias: cada barra leva o número em cima e o dia embaixo
+      if (ds.length > 1) h += `<div class="bars${few ? ' few' : ''}" role="group" aria-label="Pessoas por dia">${ds.map((d) => `<button type="button" data-d="${d}" class="${d === v.d ? 'hoje' : ''}" aria-pressed="${d === sel}" aria-label="${d === v.d ? 'hoje' : nice(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${people(v.days[d])}">${few ? `<em>${fmt(v.days[d])}</em>` : ''}<i style="height:${v.days[d] ? Math.max(3, Math.round(78 * v.days[d] / top)) : 1}px"></i></button>`).join('')}</div><div class="ax${few ? ' few' : ''}" aria-hidden="true">${few ? ds.map((d) => `<span>${d === v.d ? 'hoje' : nice(d, { weekday: 'short', day: 'numeric' }).replace(',', '')}</span>`).join('') : `<span>${nice(ds[0], { day: 'numeric', month: 'short' }).replace(' de ', ' ')}</span><span>hoje</span>`}</div>
         <div class="cap" aria-live="polite">${sel ? `${name(sel)}: ${people(v.days[sel])}` : `Melhor dia: ${name(best).toLowerCase()}, com ${people(v.days[best])}`}</div>`;
       else h += '<div class="cap">O gráfico por dia aparece a partir de amanhã.</div>';
       h += `<p>Vieram do Instagram: <b>${n(v.insta)}</b>${v.tik ? ` · do TikTok: <b>${n(v.tik)}</b>` : ''} · instalaram: <b>${n(v.inst)}</b></p>`;
@@ -121,7 +142,7 @@
     h += `<p>Conta aparelhos desde ${nice(START, { day: 'numeric', month: 'long' })}. É aproximado: quem usa dois navegadores conta duas vezes.</p><button type="button" class="hide">Esconder neste aparelho</button></section>`;
     box.innerHTML = h;
     box.querySelectorAll('.bars button').forEach((b) => { b.onclick = () => { pick = pick === b.dataset.d ? '' : b.dataset.d; paint(); }; });
-    box.querySelector('.hide').onclick = () => { set('dono', 0); box.remove(); document.dispatchEvent(new CustomEvent('leonida:refresh')); if (window.LEONIDA) window.LEONIDA.toast('Escondido. Para ver de novo, digite numeros na busca.'); };
+    box.querySelector('.hide').onclick = () => { set('dono', 0); box.remove(); chip(); document.dispatchEvent(new CustomEvent('leonida:refresh')); if (window.LEONIDA) window.LEONIDA.toast('Escondido. Para ver de novo, digite contador na busca.'); };
   }
   document.addEventListener('leonida:options', () => {
     const app = document.getElementById('appBox'), cr = [...document.querySelectorAll('#layers .credits')].pop();
@@ -129,20 +150,30 @@
     if (!app || !own() || document.getElementById('usoBox')) return;
     const box = document.createElement('div'); box.id = 'usoBox'; app.before(box); paint(); if (Date.now() - atAll > 20e3) refresh(true);
   });
-  // a senha do dono: digitar "numeros" na busca do mapa
+  // a senha do dono: digitar "contador" (ou "numeros") na busca do mapa, ou abrir o link terminado em #contador
+  const WORDS = /^(meu |o )?contador$|^numeros$/;
+  function turnOn() {
+    const novo = !own(); set('dono', 1); chip();
+    const i = document.getElementById('info'), b = document.getElementById('layBody'); if (i) i.click(); if (b) b.scrollTop = 0;
+    if (novo && window.LEONIDA) window.LEONIDA.toast('Contador ligado. Ele fica no topo, ao lado da Platina');
+  }
   const q = document.getElementById('q');
   if (q) q.addEventListener('input', () => {
-    if (q.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() !== 'numeros') return;
-    const novo = !own(); set('dono', 1); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); q.blur();
-    const i = document.getElementById('info'); if (i) i.click();
-    if (novo && window.LEONIDA) window.LEONIDA.toast('Números ligados neste aparelho');
+    if (!WORDS.test(q.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase())) return;
+    q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); q.blur(); turnOn();
   });
+  function fromLink() {
+    if (!WORDS.test(location.hash.slice(1).toLowerCase())) return;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignora */ }
+    turnOn();
+  }
+  window.addEventListener('hashchange', fromLink);
 
   // ------------------------------------------------------------------ ritmo
   const open = () => !!document.querySelector('#layers.open #usoBox');
   function beat() { tick().then(() => { if (own() && document.visibilityState === 'visible' && (!last || Date.now() - last.at > 110e3)) refresh(open()); }); }
   const go = () => { setTimeout(beat, 2500); setInterval(beat, 60e3); };
-  const ready = () => { if (window.LEONIDA && window.LEONIDA.ready) go(); else setTimeout(ready, 400); };
+  const ready = () => { if (window.LEONIDA && window.LEONIDA.ready) { chip(); fromLink(); go(); } else setTimeout(ready, 400); };
   ready();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(beat, 800); });
   window.addEventListener('online', () => { wait = 0; setTimeout(beat, 1500); });

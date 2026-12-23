@@ -50,7 +50,7 @@ Com a galera na sala:
 - **Ir até lá** (em cada item): traça a rota pelas ruas, de onde você está no jogo até o item, com a distância e o tempo
   (usa a malha de estradas do gtageolib e respeita a mão das ruas). A mira atualiza onde você está.
 - **Contador de uso**: cada aparelho soma +1 no total e +1 por dia no [Abacus](https://abacus.jasoncameron.dev), sem nick, lugar nem
-  identificador (`js/conta.js`). Para ver os números, digite `numeros` na busca do mapa.
+  identificador (`js/conta.js`). Para ver os números, digite `contador` na busca do mapa.
 - **Dois links diferentes**: o link do site abre só o mapa, sem pedir nada e sem conectar em sala nenhuma. O **convite**
   (Social → Chamar a galera) leva o código da sala: só entra no ranking quem tem ele.
 - **Nick**: é pedido a quem chega pelo convite ou quer criar um ranking. Sem nick ninguém aparece no ranking, e a mesma
