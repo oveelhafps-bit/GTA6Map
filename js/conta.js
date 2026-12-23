@@ -94,6 +94,8 @@
     .chip.hot.conta{background:linear-gradient(100deg,#0d2a3a,#0f3f45);box-shadow:0 0 0 1px rgba(45,255,180,.6),0 0 16px rgba(45,255,180,.35)}
     .chip.hot.conta .dot{border-color:#2dffb4;color:#2dffb4;box-shadow:0 0 10px #2dffb4}
     .chip.hot.conta .n{font-variant-numeric:tabular-nums}
+    .usoback{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:2px 0 14px;padding:8px 8px 8px 14px;border-radius:16px;background:rgba(18,34,54,.9);box-shadow:inset 0 0 0 1px rgba(45,255,180,.35);font-size:14.5px;color:#d8c9ee}
+    .usoback button{flex:none;height:44px;padding:0 18px;border:0;border-radius:12px;background:linear-gradient(100deg,#2dffb4,#22e6ff);color:#0d0820;font:650 14.5px Archivo,system-ui,sans-serif;cursor:pointer}
     .uso{margin:2px 0 14px;padding:14px;border-radius:16px;background:linear-gradient(135deg,rgba(45,255,180,.09),rgba(34,230,255,.08));box-shadow:inset 0 0 0 1px rgba(45,255,180,.32)}
     .uso h3{margin:0 0 10px;font:400 18px/1.2 Righteous,Archivo,system-ui,sans-serif}
     .uso .tri{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -142,11 +144,18 @@
     h += `<p>Conta aparelhos desde ${nice(START, { day: 'numeric', month: 'long' })}. É aproximado: quem usa dois navegadores conta duas vezes.</p><button type="button" class="hide">Esconder neste aparelho</button></section>`;
     box.innerHTML = h;
     box.querySelectorAll('.bars button').forEach((b) => { b.onclick = () => { pick = pick === b.dataset.d ? '' : b.dataset.d; paint(); }; });
-    box.querySelector('.hide').onclick = () => { set('dono', 0); box.remove(); chip(); document.dispatchEvent(new CustomEvent('leonida:refresh')); if (window.LEONIDA) window.LEONIDA.toast('Escondido. Para ver de novo, digite contador na busca.'); };
+    box.querySelector('.hide').onclick = () => { set('dono', 0); box.replaceWith(backRow()); chip(); document.dispatchEvent(new CustomEvent('leonida:refresh')); if (window.LEONIDA) window.LEONIDA.toast('Contador escondido. Para voltar, toque em Mostrar'); };
+  }
+  // quem escondeu acha o caminho de volta no mesmo lugar; quem nunca ligou não vê nada
+  const hidden = () => get('dono', null) === 0;
+  function backRow() {
+    const r = document.createElement('div'); r.id = 'usoBack'; r.className = 'usoback';
+    r.innerHTML = '<span>Contador de pessoas escondido</span><button type="button">Mostrar</button>'; r.querySelector('button').onclick = turnOn; return r;
   }
   document.addEventListener('leonida:options', () => {
     const app = document.getElementById('appBox'), cr = [...document.querySelectorAll('#layers .credits')].pop();
     if (cr && !cr.querySelector('.usoNote')) { const p = document.createElement('p'); p.className = 'usoNote'; p.innerHTML = 'Contagem de uso: cada aparelho soma +1 no total e +1 por dia no contador aberto <a href="https://abacus.jasoncameron.dev" target="_blank" rel="noopener">Abacus</a>. Não vai nick, lugar nem o que você marcou.'; cr.appendChild(p); }
+    if (app && hidden() && !document.getElementById('usoBack')) app.before(backRow());
     if (!app || !own() || document.getElementById('usoBox')) return;
     const box = document.createElement('div'); box.id = 'usoBox'; app.before(box); paint(); if (Date.now() - atAll > 20e3) refresh(true);
   });
