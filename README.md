@@ -7,6 +7,8 @@ mais procurados.
 
 **Abrir o mapa:** https://oveelhafps-bit.github.io/GTA6Map/
 
+Desenvolvido por **oveelhagod**. O contato está no mapa: toque na assinatura, no canto de baixo.
+
 ## Instalar como app no celular
 
 - **Android (Chrome):** abra o link, toque no menu ⋮ e em **Instalar app** (ou **Adicionar à tela inicial**).

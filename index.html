@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="author" content="oveelhagod">
 <meta name="description" content="Mapa de fã do GTA 6 com prédios em 3D: carros raros, armas, relógios, missões, loot e rotas pelas ruas de Leonida. Em português, grátis e funciona sem internet. Projeto não oficial.">
 <meta name="theme-color" content="#0d0820">
 <link rel="manifest" href="manifest.webmanifest">
@@ -153,12 +154,26 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 <style>
 #ctrl{position:fixed;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 18px);z-index:4;display:flex;flex-direction:column;gap:8px;transition:opacity .2s}
 #ctrl .btn{width:48px;height:48px;border-radius:14px}
-#info{position:fixed;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 18px);z-index:4;max-width:calc(100% - 92px);display:flex;align-items:center;gap:10px;background:var(--panel);color:var(--ink);border:0;border-radius:14px;box-shadow:var(--sh);padding:8px 14px 8px 10px;text-align:left;cursor:pointer;transition:opacity .2s}
+:root{--dv:34px}
+#info{position:fixed;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 18px + var(--dv));z-index:4;max-width:calc(100% - 92px);display:flex;align-items:center;gap:10px;background:var(--panel);color:var(--ink);border:0;border-radius:14px;box-shadow:var(--sh);padding:8px 14px 8px 10px;text-align:left;cursor:pointer;transition:opacity .2s}
 #info i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px var(--mint)}
 #info span{display:flex;flex-direction:column;line-height:1.25}
 #info b{font-weight:700;font-size:14px}
 #info small{color:var(--mute);font-size:12px}
-body.sheet-open #ctrl,body.sheet-open #info,body.sheet-open #leg3{opacity:0;pointer-events:none}
+body.sheet-open #ctrl,body.sheet-open #info,body.sheet-open #dev,body.sheet-open #leg3{opacity:0;pointer-events:none}
+#dev{position:fixed;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 18px);z-index:4;display:flex;align-items:center;gap:6px;height:26px;padding:0 11px 0 8px;border:0;border-radius:99px;background:var(--panel);color:#d8c9ee;box-shadow:var(--sh);font:600 12px/1 Archivo,system-ui,sans-serif;white-space:nowrap;cursor:pointer;transition:opacity .2s}
+#dev::after{content:"";position:absolute;inset:-4px -8px -10px -8px}
+#dev b{font-weight:750;color:#ff8fc0}
+#dev svg{flex:none;width:14px;height:14px;color:var(--mint)}
+#dev:active{transform:scale(.97)}
+.devbox{margin:2px 0 14px;padding:14px;border-radius:16px;background:linear-gradient(135deg,rgba(255,42,109,.14),rgba(255,140,66,.1));box-shadow:inset 0 0 0 1px rgba(255,111,174,.42)}
+.devbox h3{margin:0;font:400 18px/1.25 var(--disp)}
+.devbox h3 b{font-weight:400;color:#ff8fc0}
+.devbox p{margin:5px 0 12px;font-size:14.5px;color:#d8c9ee}
+.devbox p b{color:#fff;font-weight:700;font-variant-numeric:tabular-nums;-webkit-user-select:text;user-select:text}
+.devbox .act{display:inline-flex;background:linear-gradient(100deg,#2dffb4,#22e6ff);color:#0d0820;box-shadow:0 0 18px rgba(45,255,180,.35)}
+.devbox.veja{animation:devveja 1.5s ease-out}
+@keyframes devveja{0%,55%{box-shadow:inset 0 0 0 2px #ff8fc0,0 0 26px rgba(255,42,109,.55)}100%{box-shadow:inset 0 0 0 1px rgba(255,111,174,.42),0 0 0 rgba(255,42,109,0)}}
 #b3d span{font:400 16px/1 var(--disp);letter-spacing:.3px}
 #b3d[aria-pressed=true]{color:#fff;background:linear-gradient(140deg,#7a3cff,#ff2a6d);box-shadow:0 0 18px rgba(255,42,109,.5)}
 #b3d.no span{opacity:.45;text-decoration:line-through}
@@ -166,7 +181,7 @@ body.sheet-open #ctrl,body.sheet-open #info,body.sheet-open #leg3{opacity:0;poin
 #north.show{opacity:1;visibility:visible}
 body.sheet-open #north{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 14px);right:14px}
 #north svg{width:28px;height:28px}
-#leg3{position:fixed;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 84px + var(--ih,52px));z-index:4;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 78px);opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .25s,transform .25s,visibility .25s}
+#leg3{position:fixed;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 84px + var(--dv) + var(--ih,52px));z-index:4;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 78px);opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .25s,transform .25s,visibility .25s}
 #leg3.show{opacity:1;visibility:visible;transform:none}
 #leg3 button{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px 0 8px;border:0;border-radius:99px;background:rgba(23,11,43,.92);color:var(--ink);box-shadow:var(--sh);font-weight:650;font-size:12.5px;cursor:pointer}
 #leg3 i{width:9px;height:9px;border-radius:3px;background:var(--c);box-shadow:0 0 8px var(--c)}
@@ -185,6 +200,7 @@ body.sheet-open #north{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 14px)
   <button class="btn" id="zfit" aria-label="Ver o mapa inteiro"><svg class="i" viewBox="0 0 24 24"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15M9 3.236v15"/></svg></button>
 </div>
 <button id="info" aria-label="Progresso e créditos"><i></i><span><b id="infoMain">Carregando o mapa…</b><small id="infoSub">Projeto de fã, não oficial</small></span></button>
+<button id="dev" aria-label="Desenvolvido por oveelhagod. Toque para ver o contato"><span>Desenvolvido por <b>oveelhagod</b></span></button>
 
 <style>
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:8;background:linear-gradient(180deg,#1f0e3a,#120826 70%);color:var(--ink);border-radius:24px 24px 0 0;box-shadow:0 -10px 40px rgba(4,0,14,.7),0 0 0 1px rgba(255,255,255,.08),0 70px 0 0 #120826;transform:translateY(calc(100% + 30px));visibility:hidden;transition:transform .32s cubic-bezier(.4,0,.8,.4),visibility 0s linear .32s;display:flex;flex-direction:column;max-height:70%;padding-bottom:env(safe-area-inset-bottom,0px);overflow:hidden;will-change:transform}
@@ -442,7 +458,7 @@ details.gd summary{cursor:pointer;font-weight:650;font-size:14.5px;color:var(--c
 .fire.on{background:linear-gradient(100deg,#ff8c42,#ff2a6d);color:#fff;box-shadow:0 0 12px rgba(255,42,109,.5)}
 .icsel.emos button{font-size:21px}
 .icsel.emos button[aria-pressed=true]{outline:2px solid #fff;outline-offset:1px}
-#rankPill{position:fixed;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 28px + var(--ih,52px));z-index:4;display:flex;align-items:center;gap:10px;max-width:calc(100% - 96px);min-height:46px;padding:7px 14px 7px 8px;border:0;border-radius:16px;background:linear-gradient(100deg,rgba(42,15,71,.97),rgba(78,20,82,.97));color:var(--ink);box-shadow:var(--sh),0 0 0 1px rgba(255,210,63,.6),0 0 20px rgba(255,140,66,.35);cursor:pointer;transition:opacity .2s,transform .15s;text-align:left}
+#rankPill{position:fixed;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 28px + var(--dv) + var(--ih,52px));z-index:4;display:flex;align-items:center;gap:10px;max-width:calc(100% - 96px);min-height:46px;padding:7px 14px 7px 8px;border:0;border-radius:16px;background:linear-gradient(100deg,rgba(42,15,71,.97),rgba(78,20,82,.97));color:var(--ink);box-shadow:var(--sh),0 0 0 1px rgba(255,210,63,.6),0 0 20px rgba(255,140,66,.35);cursor:pointer;transition:opacity .2s,transform .15s;text-align:left}
 #rankPill:empty{display:none}
 #rankPill:active{transform:scale(.97)}
 body.sheet-open #rankPill{opacity:0;pointer-events:none}
@@ -566,7 +582,7 @@ body.sheet-open #rankPill{opacity:0;pointer-events:none}
 #rankPill.enter{animation:rise .6s cubic-bezier(.16,1,.3,1) both}
 #rankPill .tro svg{transform-origin:50% 80%}
 #fxCanvas{position:fixed;inset:0;z-index:25;pointer-events:none}
-#modeBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);z-index:9;transform:translate(-50%,20px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:16px;padding:8px 8px 8px 16px;box-shadow:var(--sh),0 0 0 1px var(--cyan),0 0 22px rgba(34,230,255,.45);transition:opacity .2s,transform .2s;max-width:94vw}
+#modeBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 86px + var(--dv));z-index:9;transform:translate(-50%,20px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:16px;padding:8px 8px 8px 16px;box-shadow:var(--sh),0 0 0 1px var(--cyan),0 0 22px rgba(34,230,255,.45);transition:opacity .2s,transform .2s;max-width:94vw}
 #modeBar.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #modeBar span{font-weight:650;font-size:14.5px}
 #modeBar button{height:38px;border:0;border-radius:12px;padding:0 12px;background:var(--panel2);color:var(--ink);font-weight:650;cursor:pointer}
@@ -585,7 +601,7 @@ body.sheet-open #rankPill{opacity:0;pointer-events:none}
 #geoPeek .shotbox{display:block;aspect-ratio:16/9}
 #geoPeek img{width:100%;height:100%;object-fit:cover;display:block}
 #geoPeek small{position:absolute;left:8px;bottom:6px;font-size:11.5px;font-weight:650;color:#fff;text-shadow:0 1px 3px #000}
-#geoBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);z-index:9;transform:translate(-50%,20px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:12px;width:min(92vw,460px);padding:10px 10px 10px 16px;border-radius:18px;background:var(--panel);box-shadow:var(--sh),0 0 24px rgba(255,210,63,.25);transition:opacity .2s,transform .3s cubic-bezier(.2,1.2,.4,1)}
+#geoBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 86px + var(--dv));z-index:9;transform:translate(-50%,20px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:12px;width:min(92vw,460px);padding:10px 10px 10px 16px;border-radius:18px;background:var(--panel);box-shadow:var(--sh),0 0 24px rgba(255,210,63,.25);transition:opacity .2s,transform .3s cubic-bezier(.2,1.2,.4,1)}
 #geoBar.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #geoBar span{flex:1;min-width:0;font-size:15px;line-height:1.3}
 #geoBar small{display:block;color:var(--mute);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1185,6 +1201,10 @@ body.tapmode #platTop,body.geobar #platTop{opacity:0;pointer-events:none}
 #load .script{font:400 clamp(30px,8vw,46px)/1 Yellowtail,cursive;color:#ff6fae;text-shadow:0 0 6px #ff2a6d,0 0 22px #ff2a6d;transform:rotate(-6deg);margin-bottom:-4px;animation:flick 3.2s infinite}
 #load h1{margin:0;font:400 clamp(54px,17vw,104px)/1 var(--disp);letter-spacing:2px;background:linear-gradient(180deg,#ffffff 0%,#ffe6f2 38%,#ff6fae 50%,#a43bff 78%,#3a1cff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 0 #2a0b45) drop-shadow(0 0 18px rgba(255,42,109,.6))}
 #load p{margin:6px 0 0;font-size:14px;letter-spacing:.3px;color:#ffd6ea;opacity:.9}
+#load .by{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 30px);margin:0;text-align:center;font:600 13px/1.3 Archivo,system-ui,sans-serif;letter-spacing:.2px;color:#ffe6f2;opacity:1;text-shadow:0 0 8px #1a0630,0 1px 3px #1a0630}
+#load .by b{display:block;margin-top:2px;font:400 23px/1.15 var(--disp);letter-spacing:.4px;color:#fff;text-shadow:0 0 6px #ff2a6d,0 0 20px #ff2a6d,0 2px 4px #1a0630}
+#load .by span{display:block;margin-top:3px;font-variant-numeric:tabular-nums}
+#load .card p,#load .card>small{text-shadow:0 0 7px #1a0630,0 1px 3px #1a0630}
 #load .pb{width:min(260px,70vw);height:6px;border-radius:9px;background:rgba(255,255,255,.18);margin:22px auto 8px;overflow:hidden}
 #load .pb i{display:block;height:100%;width:8%;background:linear-gradient(90deg,#22e6ff,#ff2a6d);border-radius:9px;box-shadow:0 0 12px #ff2a6d;transition:width .2s}
 #load small{font-size:13px;color:#ffd6ea;opacity:.8}
@@ -1232,7 +1252,11 @@ body.tapmode #platTop,body.geobar #platTop{opacity:0;pointer-events:none}
   </svg>
   <div class="card"><div class="script">mapa de fã</div><h1>LEONIDA</h1><p>GTA 6 · tudo o que dá para achar no mapa</p><div class="pb"><i id="loadBar"></i></div><small id="loadTxt">Ligando os neons…</small>
     <div id="loadPlat" hidden><svg class="tro" viewBox="0 0 64 64"><path d="M15.5 12.5H9.2c-1.2 0-2 1-1.8 2.2 1.1 7 5 11.4 11.3 12.3M48.5 12.5h6.3c1.2 0 2 1 1.8 2.2-1.1 7-5 11.4-11.3 12.3" fill="none" stroke="url(#tgL)" stroke-width="3.6" stroke-linecap="round"/><path d="M17 7h30v15c0 8.6-6.2 15-15 15s-15-6.4-15-15zM28.6 36.5h6.8L37 46h-10zM22 45h20a2.5 2.5 0 0 1 2.5 2.5V51h-25v-3.5A2.5 2.5 0 0 1 22 45z" fill="url(#tgL)"/><path d="M15.5 5h33a2 2 0 0 1 2 2v1.5a2 2 0 0 1-2 2h-33a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM16.5 51h31a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-31a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z" fill="url(#tgL)"/><path d="M15.5 10.5h33M19.5 51h25" stroke="#12061f" stroke-opacity=".28" stroke-width="1.4"/><path d="M20.5 12v10c0 4.6 1.8 8.2 4.6 10.4" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round"/></svg><div><small></small><b></b></div></div></div>
+  <p class="by">Desenvolvido por <b>oveelhagod</b><span id="byTel"></span></p>
 </div>
+<script>
+(function(t){document.getElementById("byTel").textContent="WhatsApp ("+t[0]+") "+t[1]+"-"+t[2]})(["11","98280","8208"]);
+</script>
 <script>
 /* quem já platinou aparece na abertura, antes de o mapa carregar */
 (function(){try{var w=JSON.parse(localStorage.getItem("leonida:platmural")||"[]"),f=w&&w[0],e=document.getElementById("loadPlat");if(!f||!e)return;

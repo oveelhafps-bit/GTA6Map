@@ -104,7 +104,7 @@ function resize() {
 }
 function fitView() {
   const lw = LANDBOX.x1 - LANDBOX.x0, lh = LANDBOX.y1 - LANDBOX.y0;
-  const top = topInset() - (lying() ? 10 : 0), bottom = lying() ? 18 : 76;      // deitado, os botões ficam dos lados: sobra mais altura
+  const top = topInset() - (lying() ? 10 : 0), bottom = lying() ? 18 : isWide() ? 76 : 126;      // deitado, os botões ficam dos lados: sobra mais altura; em pé, as Keys ficam acima do ranking
   const s = Math.min((W - 24) / lw, (H - top - bottom) / lh);
   return lastFit = { cx: (LANDBOX.x0 + LANDBOX.x1) / 2, cy: (LANDBOX.y0 + LANDBOX.y1) / 2 + ((top - bottom) / 2) / s, s };
 }
@@ -2013,6 +2013,20 @@ function refreshCounts() {
   if (rank.classList.contains('open')) renderRank();
   updateInfo();
 }
+// quem fez o mapa: a assinatura no canto e o cartão com o contato. O número só é montado na tela, para robô que varre código não achar pronto
+const DEV = { nome: 'oveelhagod', tel: ['11', '98280', '8208'] };
+function devCard() {
+  const [d, a, b] = DEV.tel;
+  return `<section class="devbox" id="devBox" aria-labelledby="devT"><h3 id="devT">Desenvolvido por <b>${DEV.nome}</b></h3><p>Pra esse projeto e pra mais, é só falar comigo.<br>WhatsApp: <b>(${d}) ${a}-${b}</b></p>
+    <a class="act" href="https://wa.me/55${d}${a}${b}?text=${encodeURIComponent('Oi! Vim pelo mapa do GTA 6.')}" target="_blank" rel="noopener">${icon('message-circle')}Chamar no WhatsApp</a></section>`;
+}
+$('dev').insertAdjacentHTML('afterbegin', icon('message-circle'));
+$('dev').onclick = () => {
+  tab = 'Opções'; openLayers();
+  const c = $('devBox'), body = $('layBody'); if (!c) return;
+  body.scrollTop += c.getBoundingClientRect().top - body.getBoundingClientRect().top - 6;
+  c.classList.add('veja'); setTimeout(() => c.classList.remove('veja'), 1600);
+};
 function renderTabs() {
   const tabs = [...new Set(CATS.map((c) => c.g)), 'Opções'];
   $('tabs').innerHTML = tabs.map((t) => `<button class="tab" role="tab" aria-selected="${t === tab}" data-t="${esc(t)}">${esc(t)}</button>`).join('');
@@ -2024,7 +2038,7 @@ function renderLayers() {
   const body = $('layBody');
   if (tab === 'Opções') {
     const opt = (id, label, sub, on) => `<button class="cat" role="switch" id="${id}" aria-checked="${on}"><span class="tx"><b>${label}</b><span>${sub}</span></span><span class="sw"></span></button>`;
-    body.innerHTML = `<div id="appBox"></div><div class="opts">
+    body.innerHTML = `<div id="appBox"></div>${devCard()}<div class="opts">
       ${opt('oHide', 'Ocultar os já encontrados', 'Some do mapa o que você marcou', prefs.hideFound)}
       ${opt('oLab', 'Nomes das regiões', 'Cidades, bairros, ilhas e águas no mapa', prefs.labels)}
       ${opt('oUE', 'Tenho só a Edição Standard', 'Esconde o que é exclusivo da Edição Ultimate', prefs.hideUE)}
