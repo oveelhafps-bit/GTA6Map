@@ -228,18 +228,19 @@ function checkBadges(announce) {
   for (const k of fresh) pushFeed({ y: 'b', b: k });
 }
 
-// conjuntos de itens viajam como posições numa lista fixa (ids em ordem alfabética)
-let ORDER = null, POS = null, CHK = '';
+// Conjuntos de itens viajam como posições numa lista fixa: os ids do começo em ordem alfabética e, depois deles, os de cada leva nova.
+// Quem saiu do mapa continua guardando o lugar na fila. Assim quem ainda está com o mapa antigo e quem já atualizou se entendem.
+let ORDER = null, POS = null, CHK = '', FILA = 0;
 function buildOrder() {
   const N = A.N, R = A.REC;
-  const ids = [];
-  for (let i = 0; i < N; i++) ids.push([R[i][9], i]);
-  ids.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  ORDER = new Int32Array(N); POS = new Int32Array(N);
+  const ids = (A.GONE || []).map(([id, l]) => [id, -1, l]);
+  for (let i = 0; i < N; i++) ids.push([R[i][9], i, R[i][16] || 0]);
+  ids.sort((a, b) => a[2] - b[2] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  FILA = ids.length; ORDER = new Int32Array(FILA); POS = new Int32Array(N);
   let h = 2166136261;
-  ids.forEach(([id, i], p) => {
-    ORDER[p] = i; POS[i] = p;
-    for (let k = 0; k < id.length; k++) { h ^= id.charCodeAt(k); h = Math.imul(h, 16777619); }
+  ids.forEach(([id, i, l], p) => {
+    ORDER[p] = i; if (i >= 0) POS[i] = p;
+    if (!l) for (let k = 0; k < id.length; k++) { h ^= id.charCodeAt(k); h = Math.imul(h, 16777619); }
   });
   CHK = (h >>> 0).toString(36).slice(-5);
 }
@@ -261,7 +262,7 @@ function packSet(ids) {
   const bytes = [0];
   let prev = -1;
   for (const p of ps) { let d = p - prev - 1; prev = p; while (d >= 128) { bytes.push((d & 127) | 128); d >>>= 7; } bytes.push(d); }
-  const bl = Math.ceil(A.N / 8) + 1;
+  const bl = Math.ceil(FILA / 8) + 1;
   if (bytes.length <= bl) return b64u(Uint8Array.from(bytes));
   const bs = new Uint8Array(bl); bs[0] = 1;
   for (const p of ps) bs[1 + (p >> 3)] |= 1 << (p & 7);
@@ -272,9 +273,9 @@ function unpackSet(str) {
   if (!str || !/^[A-Za-z0-9_-]*$/.test(str) || str.length > 6000) return out;
   let b;
   try { b = unb64u(str); } catch (e) { return out; }
-  const N = A.N;
+  const N = FILA, bota = (p) => { if (ORDER[p] >= 0) out.push(A.REC[ORDER[p]][9]); };
   if (b[0] === 1) {
-    for (let k = 1; k < b.length; k++) if (b[k]) for (let j = 0; j < 8; j++) if (b[k] & (1 << j)) { const p = (k - 1) * 8 + j; if (p < N) out.push(A.REC[ORDER[p]][9]); }
+    for (let k = 1; k < b.length; k++) if (b[k]) for (let j = 0; j < 8; j++) if (b[k] & (1 << j)) { const p = (k - 1) * 8 + j; if (p < N) bota(p); }
   } else {
     let p = -1, d = 0, sh = 0;
     for (let k = 1; k < b.length; k++) {
@@ -282,7 +283,7 @@ function unpackSet(str) {
       if (b[k] & 128) { sh += 7; continue; }
       p += d + 1; d = 0; sh = 0;
       if (p >= N) break;
-      out.push(A.REC[ORDER[p]][9]);
+      bota(p);
     }
   }
   return out;

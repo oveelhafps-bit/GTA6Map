@@ -162,7 +162,7 @@ const RQ = [
   ['drones', 1, 'Provas de drone', 42, 42, 'São 14 lugares com 3 provas. Bata o tempo das duas primeiras para abrir a terceira.', { c: 'drone' }],
   ['acro', 1, 'Acrobacias', 300, 397, '130 saltos, 202 pontes, 40 voos de faca e 25 BASE jumps. Pode misturar.', ACRO],
   ['desafios', 1, 'Desafios', 70, 80, 'Oito tipos, dez de cada. Deixe os mais chatos de fora.'],
-  ['bret', 1, 'Pedidos de caça do Bret', 15, 15, 'Só com o Jason.', { c: 'animal', t: ['Target deck'] }],
+  ['bret', 1, 'Pedidos de caça do Bret', 15, 15, 'Só com o Jason.', { c: 'animal', t: ['Painel de alvos', 'Target deck'] }],
   ['veic', 2, 'Veículos escaneados', 200, 277, 'Só modelos comuns contam. Cada região tem carros diferentes.'],
   ['armas', 2, 'Armas encontradas', 50, 66, 'Basta segurar uma vez, nem precisa comprar. A Ammu-Nation tem a maioria.'],
   ['bichos', 2, 'Animais estudados', 100, 255, 'Com o binóculo. Cada raça de cachorro e de gato conta, e peixe também.', { c: 'hunting' }],
