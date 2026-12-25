@@ -39,7 +39,7 @@ const tiles = new Map();
 let frameNo = 0, raf = 0, anim = null;
 
 let CATS = [], CI = {}, STR = [], REC = [], N = 0, RANK = [], VS = [];
-let LOTES = [], GONE = [], NOVO = 0, NOVOS = 0;      // levas de lugares: os da última ganham o botão "Novos" por três semanas
+let LOTES = [], GONE = [], NOVO = 0, NOVOS = 0, NOVA = [];      // levas de lugares: quem entrou nas últimas três semanas aparece no botão "Novos"
 let EN = new Map();   // textos que foram traduzidos: índice -> como aparece no jogo (em inglês)
 let PX, PY, PC, PF, PT, VIS;
 const IDX = new Map();
@@ -1917,8 +1917,7 @@ function subParent() {
   if (sameSet(enabled, chipSet(chipById('lendaria')))) return 'lendaria';
   return null;
 }
-const NOVOS_T = 'Novos no mapa', levaDia = () => new Date(LOTES[NOVO] + 'T12:00:00');
-const temNovos = () => NOVOS > 0 && Date.now() - levaDia() < 21 * 864e5;
+const NOVOS_T = 'Novos no mapa', levaDia = (k) => new Date(LOTES[k] + 'T12:00:00'), lugNovos = (n) => (n === 1 ? '1 lugar novo' : `${fmt(n)} lugares novos`);
 function chipOn(ch) {
   if (ch.id === 'novos') return !!mask && maskLabel === NOVOS_T;
   if (ch.action || mask) return false;
@@ -1934,7 +1933,7 @@ function chipCount(ch) {
 }
 function renderChips() {
   const conta = typeof window.__usageChip === 'function' ? window.__usageChip() : '';      // quantas pessoas usaram hoje: só no aparelho do dono, só no site
-  $('chips').innerHTML = CHIPS.filter((ch) => ch.id !== 'novos' || temNovos()).map((ch) => {
+  $('chips').innerHTML = CHIPS.filter((ch) => ch.id !== 'novos' || NOVOS).map((ch) => {
     const c0 = ch.cats ? CATS[CI[ch.cats[0]]] : null;
     const col = ch.color || (c0 && c0.c);
     const ic = ch.icon || (c0 && c0.i);
@@ -1964,10 +1963,11 @@ function renderChips() {
   }
 }
 function showNovos() {
-  const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (REC[i][16] === NOVO) m[i] = 1;
-  closeOthers(null); setMask(m, NOVOS_T, `${fmt(NOVOS)} lugares novos no mapa`);
+  const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (NOVA[REC[i][16] || 0]) m[i] = 1;
+  closeOthers(null); setMask(m, NOVOS_T, `${lugNovos(NOVOS)} no mapa`);
   const v = fitView(); flyTo(v.cx, v.cy, v.s, 700);
-  toast(`${fmt(NOVOS)} lugares que entraram em ${levaDia().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}`);
+  const de = NOVA.indexOf(1);
+  toast(`${lugNovos(NOVOS)} ${de < NOVO ? 'desde' : 'em'} ${levaDia(de).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}`);
 }
 function visibleCount() { let n = 0; for (let i = 0; i < N; i++) if (VIS[i]) n++; return n; }
 $('chips').addEventListener('click', (e) => {
@@ -2064,7 +2064,7 @@ function renderLayers() {
     <div class="danger"><button class="act warn" id="oReset">${icon('undo-2')}Zerar progresso</button><span id="oResetMsg" class="credits" style="margin:0"></span></div>
     <div class="credits">
       <p><b>Projeto de fã, não oficial.</b> Sem vínculo com a Rockstar Games ou a Take-Two. GTA, Leonida e os nomes do jogo pertencem aos donos. As ilustrações dos itens são desenhos deste app, não imagens do jogo.</p>
-      <p>Locais: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (fbritoferreira e colaboradores), <a href="https://creativecommons.org/licenses/by/4.0/deed.pt-br" target="_blank" rel="noopener">CC BY 4.0</a>, traduzido, reorganizado em categorias e com lugares mesclados.${NOVO ? ` Dados de ${levaDia().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''}</p>
+      <p>Locais: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (fbritoferreira e colaboradores), <a href="https://creativecommons.org/licenses/by/4.0/deed.pt-br" target="_blank" rel="noopener">CC BY 4.0</a>, traduzido, reorganizado em categorias e com lugares mesclados.${NOVO ? ` Dados de ${levaDia(NOVO).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''}</p>
       <p>Prédios em 3D: contornos do <a href="https://github.com/mKenfenheuer/opengtamap-db" target="_blank" rel="noopener">OpenGTAMap</a> (© OpenGTAMap contributors, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>). Alturas medidas em imagens do jogo pelo <a href="https://github.com/rolux/gtamaplib" target="_blank" rel="noopener">gtamaplib</a>, dos prédios reais que inspiraram o jogo (© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, via <a href="https://github.com/phall1/leonida-atlas" target="_blank" rel="noopener">Leonida Atlas</a>) ou do item mais alto lá dentro; as outras são estimadas. Janelas, telhados, luzes, palmeiras e trânsito são ilustrativos. Posição e altura dos itens: <a href="https://jeanropke.github.io/GTAVIMap/" target="_blank" rel="noopener">GTAVIMap</a>.</p>
       <p>Mapa base desenhado por este app a partir dos geodados do <a href="https://github.com/rolux/gtageolib" target="_blank" rel="noopener">gtadb.org / gtageolib</a> (CC BY 4.0): costa, relevo e estradas.</p>
       <p>Missões e melhorias resumidas de <a href="https://conquestcapped.com/guides/gta-6/strangers-and-freaks/" target="_blank" rel="noopener">ConquestCapped</a> e <a href="https://meowdb.com/gta6/stat-boosts" target="_blank" rel="noopener">MeowDB</a>. Rankings, blindados e silenciadores: fontes citadas em “Mais procurados”. Ícones: <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC).</p>
@@ -2493,6 +2493,7 @@ async function fetchJSON(url, onBytes) {
 function loadData(D) {
   CATS = D.cats; STR = D.s; REC = D.p; N = REC.length; RANK = D.rank || []; VS = D.vs || [];
   LOTES = D.lotes || []; GONE = D.fora || []; NOVO = Math.max(0, LOTES.length - 1); NOVOS = 0;
+  NOVA = LOTES.map((d, k) => (k > 0 && Date.now() - levaDia(k) < 21 * 864e5 ? 1 : 0));
   EN = new Map(D.en || []);
   CI = {}; CATS.forEach((c, k) => { CI[c.k] = k; });
   PX = new Float32Array(N); PY = new Float32Array(N); PC = new Uint8Array(N); PF = new Uint8Array(N); PT = new Uint8Array(N); VIS = new Uint8Array(N);
@@ -2501,7 +2502,7 @@ function loadData(D) {
     PC[i] = r[0]; PX[i] = r[1]; PY[i] = r[2]; PF[i] = r[8] & 127; PT[i] = r[13] || 0;
     if (found.has(r[9])) PF[i] |= 128;
     IDX.set(r[9], i);
-    if (NOVO && r[16] === NOVO) NOVOS++;
+    if (NOVA[r[16] || 0]) NOVOS++;
     for (const t of TAGS) if (PT[i] & t.b) TAGCOUNT[t.b] = (TAGCOUNT[t.b] || 0) + 1;
   }
   for (const R of RANK) R.items.forEach(([id], n) => {
@@ -2555,8 +2556,10 @@ async function start(hot) {
     if (!store.get('gta6map:seen2', false)) {
       setTimeout(() => { if (!document.body.classList.contains('sheet-open')) toast('Veja o ranking em “Mais procurados” e toque nos pinos'); }, 700);
       store.set('gta6map:seen2', true);
-    } else if (temNovos() && store.get('gta6map:leva', 0) < NOVO) {      // quem já usava o mapa fica sabendo, uma vez só
-      setTimeout(() => { if (!document.body.classList.contains('sheet-open')) toast(`${fmt(NOVOS)} lugares novos no mapa. Veja no botão Novos`); }, 1200);
+    } else {      // quem já usava o mapa fica sabendo, uma vez só, quantos entraram desde a última visita
+      const vista = store.get('gta6map:leva', 0); let n = 0;
+      for (const r of REC) if (r[16] > vista && NOVA[r[16]]) n++;
+      if (n) setTimeout(() => { if (!document.body.classList.contains('sheet-open')) toast(`${lugNovos(n)} no mapa. Veja no botão Novos`); }, 1200);
     }
     if (NOVO) store.set('gta6map:leva', NOVO);
   } catch (err) {
